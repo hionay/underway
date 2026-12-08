@@ -228,7 +228,8 @@ func (m Model) load() tea.Cmd {
 	}
 }
 
-func (m Model) blocks(gen int) tea.Cmd {
+// blocks reads the panes; quiet drops errors, for the poll that would otherwise repeat them every tick.
+func (m Model) blocks(gen int, quiet bool) tea.Cmd {
 	if !rex.Available() {
 		return nil
 	}
@@ -236,6 +237,9 @@ func (m Model) blocks(gen int) tea.Cmd {
 	return func() tea.Msg {
 		panes, err := rex.Blocks(context.Background(), r)
 		if err != nil {
+			if quiet {
+				return nil
+			}
 			return infoMsg{err: err}
 		}
 		return blocksMsg{gen, panes}
@@ -332,7 +336,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// states are kept across reloads: an agent writing its plan every few seconds must not cost gh calls.
 		m.panes, m.status = map[string]string{}, map[string]string{}
 		m.plans = msg.plans
-		cmds := []tea.Cmd{m.blocks(m.gen)}
+		cmds := []tea.Cmd{m.blocks(m.gen, false)}
 		for _, p := range msg.plans {
 			m.status[p.Project+"/"+p.Slug] = p.Status
 			for _, pr := range p.PRs {
@@ -356,6 +360,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.stamp = msg.s
 			m.gen++
 			cmds = append(cmds, m.load())
+		} else {
+			cmds = append(cmds, m.blocks(m.gen, true)) // a pane can close with no plan change
 		}
 		return m, tea.Batch(cmds...)
 
@@ -390,7 +396,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case blocksMsg:
 		if msg.gen == m.gen {
-			// fill, not replace: the list items share this map
+			// refill, not replace: the list items share this map
+			clear(m.panes)
 			maps.Copy(m.panes, msg.panes)
 			if id, ok := m.panes[m.cur.Slug]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
