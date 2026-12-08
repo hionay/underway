@@ -66,6 +66,39 @@ func TestList(t *testing.T) {
 	}
 }
 
+func TestStamp(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s0 := Stamp(dir)
+	if Stamp(dir) != s0 {
+		t.Fatal("stamp changed with no change")
+	}
+	f := filepath.Join(dir, "p", "x.md")
+	if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s1 := Stamp(dir)
+	if s1 == s0 {
+		t.Error("new file: stamp unchanged")
+	}
+	t0 := time.Date(2025, 1, 1, 0, 0, 0, 0, time.Local)
+	if err := os.Chtimes(f, t0, t0); err != nil {
+		t.Fatal(err)
+	}
+	s2 := Stamp(dir)
+	if s2 == s1 {
+		t.Error("mtime: stamp unchanged")
+	}
+	if err := os.Remove(f); err != nil {
+		t.Fatal(err)
+	}
+	if Stamp(dir) == s2 {
+		t.Error("removed: stamp unchanged")
+	}
+}
+
 func TestCreated(t *testing.T) {
 	p, err := Load(root, root+"/alpha/active.md")
 	if err != nil {

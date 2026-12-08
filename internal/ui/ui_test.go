@@ -106,6 +106,52 @@ func TestResortKeepsCursor(t *testing.T) {
 	}
 }
 
+// TestLiveReload: an edit to a plan shows up in the open detail view without R and costs
+// no gh calls; deleting the file keeps the old copy on screen.
+func TestLiveReload(t *testing.T) {
+	root, cfg := setup(t)
+	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		if name == "gh" {
+			return []byte(openPR), nil
+		}
+		return nil, nil
+	}}
+	tm := teatest.NewTestModel(t, New(cfg, r), teatest.WithInitialTermSize(120, 30))
+	wait := func(s string, d time.Duration) {
+		t.Helper()
+		teatest.WaitFor(t, tm.Output(), func(b []byte) bool { return bytes.Contains(b, []byte(s)) },
+			teatest.WithDuration(d))
+	}
+	wait("#1:OPEN", 3*time.Second)
+	calls := len(r.Calls())
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnd}) // alpha/active.md is the oldest plan, so last
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait("Alpha one", 3*time.Second)
+	f := filepath.Join(root, "alpha", "active.md")
+	w, err := os.OpenFile(f, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.WriteString("- 2026-01-03 c\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	wait("2026-01-03 c", 8*time.Second)
+	if got := len(r.Calls()); got != calls {
+		t.Errorf("reload made %d gh calls", got-calls)
+	}
+	if err := os.Remove(f); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * time.Second) // one reload tick and then some
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	tm.Type("q")
+	m := tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second)).(Model)
+	if m.cur.Title != "Alpha one" || !strings.Contains(m.cur.Body, "2026-01-03 c") {
+		t.Errorf("detail lost its copy: %q", m.cur.Title)
+	}
+}
+
 // TestListFlow drives the list: rows load with PR states, close is refused for open PRs,
 // and x then y drops the selected plan on disk.
 func TestListFlow(t *testing.T) {

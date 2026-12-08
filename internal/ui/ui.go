@@ -35,6 +35,9 @@ const (
 	logTail  = 10
 	paneTail = 20
 	tailTick = 3 * time.Second
+	// reloadTick polls the plan files; prTick refreshes PRs that can still change.
+	reloadTick = 3 * time.Second
+	prTick     = time.Minute
 	// handoverWait bounds the wait for the agent's Log line; after it the pane is left open.
 	handoverWait = 15 * time.Minute
 )
@@ -72,6 +75,11 @@ type stateMsg struct {
 	key string
 	pr  ghpr.PR
 }
+
+// stampMsg carries plan.Stamp from the reload poll.
+type stampMsg struct{ s string }
+
+type prTickMsg struct{}
 
 // doneMsg reports a finished write, editor run or launch; the list reloads after it.
 type doneMsg struct {
@@ -170,7 +178,9 @@ type Model struct {
 	states map[string]ghpr.PR
 	panes  map[string]string // Rex block ids by label, from the last load
 	all    bool
-	gen    int // bumped on every load so late gh answers from an old load are dropped
+	gen    int    // bumped on every load so late answers from an old load are dropped
+	sgen   int    // bumped when R clears states so late gh answers are dropped
+	stamp  string // plan.Stamp of the files as last seen
 
 	detail *viewport.Model // non-nil while the detail view is open
 	cur    plan.Plan
@@ -207,10 +217,21 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b", "u")    // "h" is handover
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
-	return Model{root: cfg.Root(), cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, handing: map[string]bool{}}
+	root := cfg.Root()
+	// The stamp is taken before the first load, so a write between the two still reloads.
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, handing: map[string]bool{}, stamp: plan.Stamp(root)}
 }
 
-func (m Model) Init() tea.Cmd { return tea.Batch(m.load(), tea.RequestBackgroundColor) }
+func (m Model) Init() tea.Cmd {
+	return tea.Batch(m.load(), tea.RequestBackgroundColor, m.watch(), prTicker())
+}
+
+func (m Model) watch() tea.Cmd {
+	root := m.root
+	return tea.Tick(reloadTick, func(time.Time) tea.Msg { return stampMsg{plan.Stamp(root)} })
+}
+
+func prTicker() tea.Cmd { return tea.Tick(prTick, func(time.Time) tea.Msg { return prTickMsg{} }) }
 
 func (m Model) load() tea.Cmd {
 	root, all, gen := m.root, m.all, m.gen
@@ -308,20 +329,48 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.list.NewStatusMessage("error: " + msg.err.Error())
 		}
-		m.states, m.panes, m.status = map[string]ghpr.PR{}, map[string]string{}, map[string]string{}
+		// states are kept across reloads: an agent writing its plan every few seconds must not cost gh calls.
+		m.panes, m.status = map[string]string{}, map[string]string{}
 		m.plans = msg.plans
 		cmds := []tea.Cmd{m.blocks(m.gen)}
-		seen := map[string]bool{}
 		for _, p := range msg.plans {
 			m.status[p.Project+"/"+p.Slug] = p.Status
 			for _, pr := range p.PRs {
-				if k := ghpr.Key(p.Repo, pr); !seen[k] {
+				k := ghpr.Key(p.Repo, pr)
+				if _, ok := m.states[k]; !ok {
+					m.states[k] = ghpr.PR{State: pending}
+					cmds = append(cmds, m.fetch(m.sgen, p.Repo, pr))
+				}
+			}
+			if m.detail != nil && p.Rel == m.cur.Rel { // a deleted file keeps the old copy
+				m.cur = p
+			}
+		}
+		m.renderDetail()
+		cmds = append(cmds, m.setRows(true))
+		return m, tea.Batch(cmds...)
+
+	case stampMsg:
+		cmds := []tea.Cmd{m.watch()}
+		if msg.s != m.stamp {
+			m.stamp = msg.s
+			m.gen++
+			cmds = append(cmds, m.load())
+		}
+		return m, tea.Batch(cmds...)
+
+	case prTickMsg:
+		cmds := []tea.Cmd{prTicker()}
+		seen := map[string]bool{}
+		for _, p := range m.plans {
+			for _, pr := range p.PRs {
+				k := ghpr.Key(p.Repo, pr)
+				if s := m.states[k].State; !seen[k] && (s == "OPEN" || s == ghpr.Unknown) { // MERGED and CLOSED are final
 					seen[k] = true
-					cmds = append(cmds, m.fetch(m.gen, p.Repo, pr))
+					cmds = append(cmds, m.fetch(m.sgen, p.Repo, pr))
 				}
 			}
 		}
-		cmds = append(cmds, m.setRows(true))
 		return m, tea.Batch(cmds...)
 
 	case doneMsg:
@@ -418,7 +467,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.capture(msg.gen, msg.id, tailTick)
 
 	case stateMsg:
-		if msg.gen == m.gen {
+		if msg.gen == m.sgen {
 			m.states[msg.key] = msg.pr
 			m.renderDetail()
 			return m, m.setRows(false)
@@ -530,6 +579,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case key.Matches(msg, keyRefresh):
+			m.states = map[string]ghpr.PR{}
+			m.sgen++
 			m.gen++
 			return m, m.load()
 		case key.Matches(msg, keyAll):
@@ -571,13 +622,13 @@ func (m *Model) newPlanForm(project string) tea.Cmd {
 		}
 		return nil
 	}
-	var slug, title string
+	var slug, title, why string
 	submit := func(m *Model) tea.Cmd {
 		root, r := m.root, m.r
 		pr := strings.TrimSpace(project)
 		co := m.cfg.Projects[pr] // read here: the map is only touched on the Update goroutine
 		return func() tea.Msg {
-			f, err := plan.Create(root, pr, slug, strings.TrimSpace(title), repoOf(r, co, root, pr), time.Now())
+			f, err := plan.Create(root, pr, slug, strings.TrimSpace(title), why, repoOf(r, co, root, pr), time.Now())
 			return doneMsg{"created " + f, err}
 		}
 	}
@@ -590,6 +641,7 @@ func (m *Model) newPlanForm(project string) tea.Cmd {
 			return nil
 		}),
 		huh.NewInput().Title("Title").Value(&title),
+		huh.NewText().Title("Idea (optional)").Lines(4).Value(&why),
 	)
 }
 

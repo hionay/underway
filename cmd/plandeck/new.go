@@ -26,7 +26,7 @@ func newPlan(ctx context.Context, w io.Writer, r run.Runner, root string, args [
 	}
 	project := filepath.Base(filepath.Dir(strings.TrimSpace(string(common))))
 	url, _ := r.Output(ctx, "git", "remote", "get-url", "origin")
-	f, err := plan.Create(root, project, args[0], strings.Join(args[1:], " "), gitx.RepoFromURL(string(url)), time.Now())
+	f, err := plan.Create(root, project, args[0], strings.Join(args[1:], " "), "", gitx.RepoFromURL(string(url)), time.Now())
 	if err != nil {
 		return err
 	}

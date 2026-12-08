@@ -18,12 +18,13 @@ import (
 
 var SlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// Template is the file `plan <slug> <title>` writes: repo, title, date.
-const Template = "---\nstatus: draft\nrepo: %s\nprs: []\nblocked_by: []\n---\n# %s\n\n## Why\n\n## Log\n- %s Captured.\n"
+// Template is the file `plan <slug> <title>` writes: repo, title, why, date.
+// An empty why gives the same bytes as `plan`.
+const Template = "---\nstatus: draft\nrepo: %s\nprs: []\nblocked_by: []\n---\n# %s\n\n## Why\n\n%s## Log\n- %s Captured.\n"
 
 // Create writes a new draft at root/project/slug.md and returns its path.
-// It refuses to overwrite an existing file.
-func Create(root, project, slug, title, repo string, now time.Time) (string, error) {
+// why, trimmed, goes under ## Why. It refuses to overwrite an existing file.
+func Create(root, project, slug, title, why, repo string, now time.Time) (string, error) {
 	if !SlugRE.MatchString(slug) {
 		return "", fmt.Errorf("slug must match %s", SlugRE)
 	}
@@ -43,7 +44,10 @@ func Create(root, project, slug, title, repo string, now time.Time) (string, err
 	if title == "" {
 		title = slug
 	}
-	_, err = fmt.Fprintf(w, Template, repo, title, now.Format(time.DateOnly))
+	if why = strings.TrimSpace(why); why != "" {
+		why += "\n\n"
+	}
+	_, err = fmt.Fprintf(w, Template, repo, title, why, now.Format(time.DateOnly))
 	return f, errors.Join(err, w.Close())
 }
 
