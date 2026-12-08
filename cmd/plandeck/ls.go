@@ -42,11 +42,11 @@ func ls(ctx context.Context, w io.Writer, r run.Runner, root string, args []stri
 	return err
 }
 
-func lsLine(p plan.Plan, states map[string]string) string {
+func lsLine(p plan.Plan, states map[string]ghpr.PR) string {
 	var b strings.Builder
 	merged := 0
 	for _, pr := range p.PRs {
-		s := states[ghpr.Key(p.Repo, pr)]
+		s := states[ghpr.Key(p.Repo, pr)].State
 		fmt.Fprintf(&b, " #%s:%s", pr, s)
 		if s == "MERGED" {
 			merged++

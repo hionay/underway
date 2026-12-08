@@ -9,14 +9,17 @@ You don't type shell commands or slash commands. The only typing left is talking
 ```
   plandeck
 
-  Faster search index
-  active   api/search-index.md #41:MERGED #44:OPEN ▶ pane
+  Checkout retries
+  active   2026-12-02 web/checkout-retries.md #39:OPEN ✗ci  → ci failed
 
   Billing export to CSV
-  ready    api/billing-export.md
+  ready    2026-11-20 api/billing-export.md  → run
 
   Onboarding checklist
-  draft    web/onboarding.md
+  draft    2026-12-08 web/onboarding.md
+
+  Faster search index
+  active   2026-12-05 api/search-index.md #41:MERGED #44:OPEN …ci approved ▶ pane
 
   4 plans · enter detail · R refresh · ? more
 ```
@@ -41,6 +44,8 @@ blocked_by: []         # slugs of plans that must be done first
 ```
 
 There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change by hand shows up on the next refresh (`R`).
+
+Plans that need you come first, newest first after that, and the `→` tag at the end of the row says why: `fix front matter`, `close` (every PR merged), `ci failed`, `changes requested`, or `run` (ready and not blocked). Drafts never get a tag. Next to each PR, `✗ci` means failed checks, `…ci` running checks, and `changes` or `approved` the review decision. A PR written as `owner/repo#n` is looked up in that repo. While you type a filter the order stays put.
 
 A plan moves through these steps, and every arrow is a key in the app:
 

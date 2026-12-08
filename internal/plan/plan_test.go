@@ -1,8 +1,11 @@
 package plan
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 const root = "../../testdata/plans"
@@ -60,5 +63,48 @@ func TestList(t *testing.T) {
 	all, _ := List(root, "beta", true)
 	if len(all) != 4 {
 		t.Errorf("beta -a: %d plans, want 4", len(all))
+	}
+}
+
+func TestCreated(t *testing.T) {
+	p, err := Load(root, root+"/alpha/active.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local); !p.Created.Equal(want) {
+		t.Errorf("active: %v, want %v", p.Created, want)
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "p", "x.md"), 0o755); err != nil { // a dir named x.md fails to read
+		t.Fatal(err)
+	}
+	dated := filepath.Join(dir, "p", "dated.md")
+	undated := filepath.Join(dir, "p", "undated.md")
+	if err := os.WriteFile(dated, []byte("# D\n\n## Log\n- note\n- 2026-01-011 not a date\n- 2026-03-04 x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(undated, []byte("# U\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2025, 5, 6, 7, 8, 9, 0, time.Local)
+	if err := os.Chtimes(undated, t0, t0); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := List(dir, "*", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Plan{}
+	for _, p := range ps {
+		got[p.Slug] = p
+	}
+	if want := time.Date(2026, 3, 4, 0, 0, 0, 0, time.Local); !got["dated"].Created.Equal(want) {
+		t.Errorf("dated: %v", got["dated"].Created)
+	}
+	if !got["undated"].Created.Equal(t0) {
+		t.Errorf("undated: %v", got["undated"].Created)
+	}
+	if x := got["x"]; x.Status != Invalid || !x.Created.IsZero() {
+		t.Errorf("x: %+v", x)
 	}
 }

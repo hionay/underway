@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,8 +68,9 @@ type plansMsg struct {
 }
 
 type stateMsg struct {
-	gen        int
-	key, state string
+	gen int
+	key string
+	pr  ghpr.PR
 }
 
 // doneMsg reports a finished write, editor run or launch; the list reloads after it.
@@ -136,38 +138,36 @@ type next func(m *Model, checkout string) tea.Cmd
 
 type item struct {
 	p      plan.Plan
-	states map[string]string
+	states map[string]ghpr.PR
 	panes  map[string]string
+	status map[string]string // every loaded plan's status by project/slug
 }
 
 func (i item) Title() string { return i.p.Title }
 func (i item) Description() string {
-	s := fmt.Sprintf("%-8s %s%s", i.p.Status, i.p.Rel, prLine(i.p, i.states))
+	date := ""
+	if !i.p.Created.IsZero() {
+		date = i.p.Created.Format(time.DateOnly)
+	}
+	s := fmt.Sprintf("%-8s %-10s %s%s", i.p.Status, date, i.p.Rel, prLine(i.p, i.states))
 	if _, ok := i.panes[i.p.Slug]; ok {
 		s += " ▶ pane"
+	}
+	if n := need(i.p, i.states, i.status); n != "" {
+		s += "  → " + n
 	}
 	return s
 }
 func (i item) FilterValue() string { return i.p.Rel + " " + i.p.Title + " " + i.p.Status }
-
-func prLine(p plan.Plan, states map[string]string) string {
-	var b strings.Builder
-	for _, pr := range p.PRs {
-		s, ok := states[ghpr.Key(p.Repo, pr)]
-		if !ok {
-			s = pending
-		}
-		fmt.Fprintf(&b, " #%s:%s", pr, s)
-	}
-	return b.String()
-}
 
 type Model struct {
 	root   string
 	cfg    *config.Config
 	r      run.Runner
 	list   list.Model
-	states map[string]string
+	plans  []plan.Plan // the last loaded list, unsorted
+	status map[string]string
+	states map[string]ghpr.PR
 	panes  map[string]string // Rex block ids by label, from the last load
 	all    bool
 	gen    int // bumped on every load so late gh answers from an old load are dropped
@@ -207,7 +207,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b", "u")    // "h" is handover
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
-	return Model{root: cfg.Root(), cfg: cfg, r: r, list: l, states: map[string]string{}, panes: map[string]string{}, handing: map[string]bool{}}
+	return Model{root: cfg.Root(), cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, handing: map[string]bool{}}
 }
 
 func (m Model) Init() tea.Cmd { return tea.Batch(m.load(), tea.RequestBackgroundColor) }
@@ -248,8 +248,38 @@ func (m Model) capture(gen int, id string, wait time.Duration) tea.Cmd {
 
 func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
 	return func() tea.Msg {
-		return stateMsg{gen, ghpr.Key(repo, pr), ghpr.State(context.Background(), m.r, repo, pr)}
+		return stateMsg{gen, ghpr.Key(repo, pr), ghpr.Fetch(context.Background(), m.r, repo, pr)}
 	}
+}
+
+// setRows ranks the loaded plans into the list, keeping the cursor on the same plan.
+// Unless forced, it does nothing while a filter is active or when the order is unchanged:
+// rows moving under the cursor while you type a filter would be worse than a stale order.
+func (m *Model) setRows(force bool) tea.Cmd {
+	rows := rank(m.plans, m.states, m.status)
+	if !force {
+		if m.list.FilterState() != list.Unfiltered {
+			return nil
+		}
+		cur := m.list.Items()
+		if slices.EqualFunc(cur, rows, func(i list.Item, p plan.Plan) bool { return i.(item).p.Rel == p.Rel }) {
+			return nil
+		}
+	}
+	sel, _ := m.list.SelectedItem().(item)
+	items := make([]list.Item, len(rows))
+	idx := -1
+	for i, p := range rows {
+		items[i] = item{p, m.states, m.panes, m.status}
+		if sel.p.Rel != "" && p.Rel == sel.p.Rel {
+			idx = i
+		}
+	}
+	cmd := m.list.SetItems(items)
+	if idx >= 0 && m.list.FilterState() == list.Unfiltered {
+		m.list.Select(idx)
+	}
+	return cmd
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -278,12 +308,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.list.NewStatusMessage("error: " + msg.err.Error())
 		}
-		m.states, m.panes = map[string]string{}, map[string]string{}
-		items := make([]list.Item, len(msg.plans))
+		m.states, m.panes, m.status = map[string]ghpr.PR{}, map[string]string{}, map[string]string{}
+		m.plans = msg.plans
 		cmds := []tea.Cmd{m.blocks(m.gen)}
 		seen := map[string]bool{}
-		for i, p := range msg.plans {
-			items[i] = item{p, m.states, m.panes}
+		for _, p := range msg.plans {
+			m.status[p.Project+"/"+p.Slug] = p.Status
 			for _, pr := range p.PRs {
 				if k := ghpr.Key(p.Repo, pr); !seen[k] {
 					seen[k] = true
@@ -291,7 +321,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		cmds = append(cmds, m.list.SetItems(items))
+		cmds = append(cmds, m.setRows(true))
 		return m, tea.Batch(cmds...)
 
 	case doneMsg:
@@ -389,8 +419,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case stateMsg:
 		if msg.gen == m.gen {
-			m.states[msg.key] = msg.state
+			m.states[msg.key] = msg.pr
 			m.renderDetail()
+			return m, m.setRows(false)
 		}
 		return m, nil
 
@@ -445,7 +476,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case sel && key.Matches(msg, keyClose):
 			p, r, merged := it.p, m.r, true
 			for _, pr := range p.PRs {
-				merged = merged && m.states[ghpr.Key(p.Repo, pr)] == "MERGED"
+				merged = merged && m.states[ghpr.Key(p.Repo, pr)].State == "MERGED"
 			}
 			cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
 				panes := maps.Clone(m.panes) // the Cmd runs off the Update goroutine
