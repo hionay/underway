@@ -1,0 +1,166 @@
+// Package plan reads plan files: YAML front matter plus a markdown body.
+package plan
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Invalid is the status shown for unreadable front matter.
+const Invalid = "invalid"
+
+type Plan struct {
+	Path      string // absolute path
+	Rel       string // path relative to the plans root, e.g. "proj/slug.md"
+	Project   string
+	Slug      string
+	Status    string
+	Repo      string
+	PRs       []string
+	BlockedBy []string
+	Title     string
+	Body      string // everything after the front matter
+}
+
+// Hidden reports whether the plan is left out of the default listing.
+func (p Plan) Hidden() bool { return p.Status == "done" || p.Status == "dropped" }
+
+// Dir returns the plans root: $PLANS_DIR, else ~/plans.
+func Dir() string {
+	if d := os.Getenv("PLANS_DIR"); d != "" {
+		return d
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "plans")
+}
+
+// List loads every root/<project>/*.md, project being a glob ("*" for all).
+// Done and dropped plans are skipped unless all is set.
+func List(root, project string, all bool) ([]Plan, error) {
+	files, err := filepath.Glob(filepath.Join(root, project, "*.md"))
+	if err != nil {
+		return nil, err
+	}
+	var out []Plan
+	for _, f := range files {
+		p, err := Load(root, f)
+		if err != nil { // one unreadable file (permissions, a dir named x.md) must not hide the rest
+			rel, _ := filepath.Rel(root, f)
+			p = Plan{Path: f, Rel: rel, Project: filepath.Base(filepath.Dir(f)), Slug: strings.TrimSuffix(filepath.Base(f), ".md"), Status: Invalid}
+			p.Title = p.Slug
+		}
+		if all || !p.Hidden() {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// Load reads one plan. A broken front matter gives Status Invalid, not an error;
+// only a failed read is an error.
+func Load(root, path string) (Plan, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return Plan{}, err
+	}
+	rel, _ := filepath.Rel(root, path)
+	p := Plan{
+		Path:    path,
+		Rel:     rel,
+		Project: filepath.Base(filepath.Dir(path)),
+		Slug:    strings.TrimSuffix(filepath.Base(path), ".md"),
+		Status:  "draft",
+	}
+	p.Body = parseFront(&p, string(b))
+	p.Title = p.Slug
+	sc := bufio.NewScanner(strings.NewReader(p.Body))
+	for sc.Scan() {
+		if t, ok := strings.CutPrefix(sc.Text(), "# "); ok {
+			p.Title = strings.TrimSpace(t)
+			break
+		}
+	}
+	return p, nil
+}
+
+// parseFront fills the front matter fields and returns the body. Mirrors the
+// `plans` yq query: missing or null status means draft; anything yq would fail on is Invalid.
+func parseFront(p *Plan, s string) string {
+	first, rest, _ := strings.Cut(s, "\n")
+	if strings.TrimRight(first, "\r") != "---" {
+		return s
+	}
+	var front string
+	var body string
+	found := false
+	for off := 0; off <= len(rest); {
+		line, after, more := strings.Cut(rest[off:], "\n")
+		if strings.TrimRight(line, "\r") == "---" {
+			front, body, found = rest[:off], after, true
+			break
+		}
+		if !more {
+			break
+		}
+		off += len(line) + 1
+	}
+	if !found { // yq reads an unclosed front matter as YAML up to EOF
+		front, body = rest, rest
+	}
+	var fm struct {
+		Status    *string     `yaml:"status"`
+		Repo      yaml.Node   `yaml:"repo"` // lenient: a list here is not an error for yq
+		PRs       []yaml.Node `yaml:"prs"`
+		BlockedBy yaml.Node   `yaml:"blocked_by"` // lenient: yq never fails on it
+	}
+	if err := yaml.Unmarshal([]byte(front), &fm); err != nil {
+		p.Status = Invalid
+		return body
+	}
+	for _, n := range fm.PRs {
+		if n.Kind != yaml.ScalarNode {
+			p.Status = Invalid
+			return body
+		}
+		p.PRs = append(p.PRs, n.Value)
+	}
+	if fm.Repo.Kind == yaml.ScalarNode {
+		p.Repo = fm.Repo.Value
+	}
+	for _, n := range fm.BlockedBy.Content {
+		if n.Kind == yaml.ScalarNode {
+			p.BlockedBy = append(p.BlockedBy, n.Value)
+		}
+	}
+	if fm.Status != nil {
+		p.Status = *fm.Status
+	}
+	if p.Status == "" { // yq prints an empty line, `plans` turns that into invalid
+		p.Status = Invalid
+	}
+	return body
+}
+
+// Section returns the text under "## name" up to the next "## " heading, trimmed.
+func (p Plan) Section(name string) string {
+	var b strings.Builder
+	in := false
+	for line := range strings.SplitSeq(p.Body, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			if in {
+				break
+			}
+			in = strings.TrimSpace(line[3:]) == name
+			continue
+		}
+		if in {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
