@@ -52,13 +52,14 @@ var (
 	keyReady   = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "set ready"))
 	keyDone    = key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "set done"))
 	keyDrop    = key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "set dropped"))
+	keyDraft   = key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "set draft"))
 	keyRun     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "run in a pane"))
 	keyBg      = key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "run in background"))
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
 	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close ritual"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 
-	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped"}
+	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped", "u": "draft"}
 
 	bold  = lipgloss.NewStyle().Bold(true)
 	faint = lipgloss.NewStyle().Faint(true)
@@ -193,7 +194,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	}
 	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh} }
 	l.AdditionalFullHelpKeys = func() []key.Binding {
-		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyRun, keyBg, keyFocus, keyClose, keyHand}
+		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyRun, keyBg, keyFocus, keyClose, keyHand}
 		for _, a := range cfg.Actions {
 			ks = append(ks, key.NewBinding(key.WithKeys(a.Key), key.WithHelp(a.Key, a.Name)))
 		}
@@ -556,7 +557,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		case sel && key.Matches(msg, keyEdit):
 			return m, editor(it.p.Path)
-		case sel && key.Matches(msg, keyReady, keyDone, keyDrop):
+		case sel && key.Matches(msg, keyReady, keyDone, keyDrop, keyDraft):
 			st := setStatus[msg.String()]
 			if it.p.Status == st {
 				m.footer = it.p.Rel + " is already " + st
