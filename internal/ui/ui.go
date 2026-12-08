@@ -4,12 +4,17 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/hionay/plandeck/internal/ghpr"
@@ -27,6 +32,13 @@ var (
 	keyRefresh = key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "refresh"))
 	keyAll     = key.NewBinding(key.WithKeys("A"), key.WithHelp("A", "show done/dropped"))
 	keyBack    = key.NewBinding(key.WithKeys("esc", "q", "backspace"), key.WithHelp("esc", "back"))
+	keyNew     = key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new plan"))
+	keyEdit    = key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit"))
+	keyReady   = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "set ready"))
+	keyDone    = key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "set done"))
+	keyDrop    = key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "set dropped"))
+
+	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped"}
 
 	bold  = lipgloss.NewStyle().Bold(true)
 	faint = lipgloss.NewStyle().Faint(true)
@@ -42,6 +54,15 @@ type stateMsg struct {
 	gen        int
 	key, state string
 }
+
+// doneMsg reports a finished write or editor run; the list reloads after it.
+type doneMsg struct {
+	info string
+	err  error
+}
+
+// newPlan holds the form's bound values; a pointer so huh keeps writing to it as the Model is copied.
+type newPlan struct{ project, slug, title string }
 
 type item struct {
 	p      plan.Plan
@@ -76,6 +97,11 @@ type Model struct {
 
 	detail *viewport.Model // non-nil while the detail view is open
 	cur    plan.Plan
+
+	footer  string    // one line under the list: confirm prompt, result or error
+	confirm string    // status awaiting y/n for cur, "" when not confirming
+	form    *huh.Form // non-nil while the new-plan form is open
+	draft   *newPlan
 }
 
 func New(root string, r run.Runner) Model {
@@ -83,7 +109,10 @@ func New(root string, r run.Runner) Model {
 	l.Title = "plandeck"
 	l.SetStatusBarItemName("plan", "plans")
 	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh} }
-	l.AdditionalFullHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh, keyAll} }
+	l.AdditionalFullHelpKeys = func() []key.Binding {
+		return []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop}
+	}
+	l.KeyMap.NextPage.SetKeys("right", "l", "pgdown", "f") // "d" is set done
 	return Model{root: root, r: r, list: l, states: map[string]string{}}
 }
 
@@ -106,7 +135,7 @@ func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.list.SetSize(msg.Width, msg.Height)
+		m.list.SetSize(msg.Width, msg.Height-1) // footer line
 		if m.detail != nil {
 			m.detail.SetWidth(msg.Width)
 			m.detail.SetHeight(msg.Height - 1)
@@ -145,6 +174,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.list.SetItems(items))
 		return m, tea.Batch(cmds...)
 
+	case doneMsg:
+		m.footer = msg.info
+		if msg.err != nil {
+			m.footer = "error: " + msg.err.Error()
+		}
+		m.gen++
+		return m, m.load()
+
 	case stateMsg:
 		if msg.gen == m.gen {
 			m.states[msg.key] = msg.state
@@ -153,13 +190,42 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
+		if m.form != nil {
+			return m.updateForm(msg)
+		}
 		if m.detail != nil {
 			return m.updateDetail(msg)
+		}
+		if m.confirm != "" {
+			st, p := m.confirm, m.cur
+			m.confirm, m.footer = "", ""
+			if msg.String() != "y" {
+				return m, nil
+			}
+			return m, func() tea.Msg {
+				return doneMsg{p.Rel + " set to " + st, plan.SetStatus(p.Path, st)}
+			}
 		}
 		if m.list.SettingFilter() {
 			break
 		}
+		m.footer = ""
+		it, sel := m.list.SelectedItem().(item)
 		switch {
+		case key.Matches(msg, keyNew):
+			cmd := m.openForm(it.p.Project) // own statement: it mutates m before m is returned
+			return m, cmd
+		case sel && key.Matches(msg, keyEdit):
+			return m, editor(it.p.Path)
+		case sel && key.Matches(msg, keyReady, keyDone, keyDrop):
+			st := setStatus[msg.String()]
+			if it.p.Status == st {
+				m.footer = it.p.Rel + " is already " + st
+				return m, nil
+			}
+			m.confirm, m.cur = st, it.p
+			m.footer = fmt.Sprintf("set %s from %s to %s? y/n", it.p.Rel, it.p.Status, st)
+			return m, nil
 		case key.Matches(msg, keyOpen):
 			if it, ok := m.list.SelectedItem().(item); ok {
 				vp := viewport.New(viewport.WithWidth(m.list.Width()), viewport.WithHeight(m.list.Height()-1))
@@ -176,9 +242,91 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.load()
 		}
 	}
+	if m.form != nil {
+		return m.updateForm(msg)
+	}
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
 	return m, cmd
+}
+
+func (m *Model) openForm(project string) tea.Cmd {
+	m.draft = &newPlan{project: project}
+	var projects []string
+	if ds, err := os.ReadDir(m.root); err == nil {
+		for _, d := range ds {
+			if d.IsDir() && !strings.HasPrefix(d.Name(), ".") {
+				projects = append(projects, d.Name())
+			}
+		}
+	}
+	notEmpty := func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("required")
+		}
+		return nil
+	}
+	m.form = huh.NewForm(huh.NewGroup(
+		huh.NewInput().Title("Project").Suggestions(projects).Value(&m.draft.project).Validate(notEmpty),
+		huh.NewInput().Title("Slug").Value(&m.draft.slug).Validate(func(s string) error {
+			if !plan.SlugRE.MatchString(s) {
+				return fmt.Errorf("a-z 0-9 -, starting with a letter or digit")
+			}
+			return nil
+		}),
+		huh.NewInput().Title("Title").Value(&m.draft.title),
+	)).WithShowHelp(true)
+	return m.form.Init()
+}
+
+func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		switch k.String() {
+		case "ctrl+c":
+			return m, tea.Quit
+		case "esc":
+			m.form = nil
+			return m, nil
+		}
+	}
+	f, cmd := m.form.Update(msg)
+	m.form = f.(*huh.Form)
+	switch m.form.State {
+	case huh.StateAborted:
+		m.form = nil
+		return m, nil
+	case huh.StateCompleted:
+		m.form = nil
+		d, root := *m.draft, m.root
+		return m, func() tea.Msg {
+			project := strings.TrimSpace(d.project)
+			f, err := plan.Create(root, project, d.slug, strings.TrimSpace(d.title), repoOf(root, project), time.Now())
+			return doneMsg{"created " + f, err}
+		}
+	}
+	return m, cmd
+}
+
+// repoOf borrows the repo from another plan in the project; "" for a new project.
+// shortcut: guesses from siblings, switch to the PR 3 project table's origin when it exists.
+func repoOf(root, project string) string {
+	ps, _ := plan.List(root, project, true)
+	for _, p := range ps {
+		if p.Repo != "" {
+			return p.Repo
+		}
+	}
+	return ""
+}
+
+// editor suspends the TUI and opens path in $EDITOR (default nvim).
+func editor(path string) tea.Cmd {
+	args := strings.Fields(os.Getenv("EDITOR"))
+	if len(args) == 0 {
+		args = []string{"nvim"}
+	}
+	c := exec.Command(args[0], append(args[1:], path)...)
+	return tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"edited " + filepath.Base(path), err} })
 }
 
 func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -230,8 +378,10 @@ func (m Model) View() tea.View {
 	var s string
 	if m.detail != nil {
 		s = m.detail.View() + "\n" + faint.Render("esc back · j/k scroll · ctrl+c quit")
+	} else if m.form != nil {
+		s = bold.Render("New plan") + "\n\n" + m.form.View()
 	} else {
-		s = m.list.View()
+		s = m.list.View() + "\n" + m.footer
 	}
 	v := tea.NewView(s)
 	v.AltScreen = true
