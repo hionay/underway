@@ -1,0 +1,132 @@
+package launch
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hionay/plandeck/internal/config"
+	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/plandeck/internal/run"
+)
+
+const path = "/plans/proj/s.md"
+
+func fake(blocks string) *run.Fake {
+	return &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		if name == "rex" && args[0] == "block" && args[1] == "ls" {
+			return []byte(blocks), nil
+		}
+		if name == "claude" {
+			return []byte("session abc\n"), nil
+		}
+		return nil, nil
+	}}
+}
+
+func TestArgv(t *testing.T) {
+	co := t.TempDir()
+	p := plan.Plan{Slug: "s", Path: path}
+	r := fake("")
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		t    Target
+		want string
+	}{
+		{Run(p, co, false, nil), "rex split --cwd " + co + " --label s --keep-open --json -- claude implement " + path + " -w s"},
+		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label s --keep-open --json -- claude implement " + path + " -w s --model sonnet"},
+		{Run(p, co, true, nil), "(" + co + ") claude --bg -w s implement " + path},
+		{Action(config.Defaults[0], p, co), "rex split --cwd " + co + " --label s:write --keep-open --json -- claude --effort high /plan-write s"},
+	} {
+		out, err := Start(ctx, r, tc.t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.t.Bg && out != "session abc" {
+			t.Errorf("bg output %q", out)
+		}
+		if got := r.Calls()[len(r.Calls())-1]; got != tc.want {
+			t.Errorf("got  %s\nwant %s", got, tc.want)
+		}
+	}
+
+	// Argv elements, not just the joined line: the prompt is one argument.
+	if got := Run(p, co, false, nil).Argv; !slices.Equal(got, []string{"claude", "implement " + path, "-w", "s"}) {
+		t.Errorf("fresh argv %q", got)
+	}
+
+	wt := Worktree(co, "s")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := Run(p, co, false, nil)
+	if c.Dir != wt || !slices.Equal(c.Argv, []string{"claude", "continue " + path + " from its last Log line"}) {
+		t.Errorf("continue: dir %s argv %q", c.Dir, c.Argv)
+	}
+	if a := Action(config.Defaults[0], p, co); a.Dir != wt {
+		t.Errorf("action in worktree: dir %s", a.Dir)
+	}
+}
+
+func TestPreflight(t *testing.T) {
+	ok := plan.Plan{Slug: "s", Status: "ready", Repo: "o/r", BlockedBy: []string{"b"}}
+	sib := []plan.Plan{{Slug: "b", Status: "done"}}
+	if err := Preflight(ok, sib, "o/r", false, nil); err != nil {
+		t.Fatalf("ready plan refused: %v", err)
+	}
+	active := ok
+	active.Status = "active"
+	if err := Preflight(active, sib, "o/r", true, nil); err != nil {
+		t.Fatalf("active with worktree refused: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		p     plan.Plan
+		sib   []plan.Plan
+		repo  string
+		wt    bool
+		panes map[string]string
+		want  string
+	}{
+		"draft":           {plan.Plan{Slug: "s", Status: "draft", Repo: "o/r"}, nil, "o/r", false, nil, "is draft"},
+		"active no wt":    {active, sib, "o/r", false, nil, "is active"},
+		"blocked":         {ok, []plan.Plan{{Slug: "b", Status: "active"}}, "o/r", false, nil, "blocked by b (active)"},
+		"blocker missing": {ok, nil, "o/r", false, nil, "blocked by b (missing)"},
+		"wrong repo":      {ok, sib, "x/y", false, nil, "origin"},
+		"no repo":         {plan.Plan{Slug: "s", Status: "ready"}, nil, "", false, nil, "origin"},
+		"running":         {ok, sib, "o/r", false, map[string]string{"s": "block:1"}, "already has a pane"},
+	} {
+		err := Preflight(tc.p, tc.sib, tc.repo, tc.wt, tc.panes)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestSend(t *testing.T) {
+	t.Setenv("REX_BLOCK", "block:me")
+	a := config.Action{Name: "steward", Where: config.AgentPane, Prompt: "/steward {slug}"}
+	p := plan.Plan{Slug: "s"}
+	r := fake(`{"blocks":[{"block_id":"block:9","label":"s"}]}`)
+	if err := Send(context.Background(), r, a, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Calls()[1], "rex block send -b block:9 --submit -- /steward s"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+
+	r = fake(`{"blocks":[{"block_id":"block:9","label":"other"}]}`)
+	if err := Send(context.Background(), r, a, p); err == nil || !strings.Contains(err.Error(), "no pane") {
+		t.Errorf("no pane: got %v", err)
+	}
+	if len(r.Calls()) != 1 {
+		t.Errorf("sent without a pane: %q", r.Calls())
+	}
+
+	t.Setenv("REX_BLOCK", "")
+	if err := Send(context.Background(), r, a, p); err == nil {
+		t.Error("sent outside Rex")
+	}
+}

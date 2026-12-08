@@ -1,4 +1,4 @@
-// Package ui is the Bubble Tea app: a plan list and a detail view.
+// Package ui is the Bubble Tea app: a plan list, a detail view, and the launch keys.
 package ui
 
 import (
@@ -17,15 +17,23 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/ghpr"
+	"github.com/hionay/plandeck/internal/gitx"
+	"github.com/hionay/plandeck/internal/launch"
 	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/plandeck/internal/rex"
 	"github.com/hionay/plandeck/internal/run"
 )
 
 // pending is shown for a PR whose state has not arrived yet.
 const pending = "…"
 
-const logTail = 10
+const (
+	logTail  = 10
+	paneTail = 20
+	tailTick = 3 * time.Second
+)
 
 var (
 	keyOpen    = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "detail"))
@@ -37,6 +45,9 @@ var (
 	keyReady   = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "set ready"))
 	keyDone    = key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "set done"))
 	keyDrop    = key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "set dropped"))
+	keyRun     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "run in a pane"))
+	keyBg      = key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "run in background"))
+	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
 
 	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped"}
 
@@ -55,23 +66,58 @@ type stateMsg struct {
 	key, state string
 }
 
-// doneMsg reports a finished write or editor run; the list reloads after it.
+// doneMsg reports a finished write, editor run or launch; the list reloads after it.
 type doneMsg struct {
 	info string
 	err  error
 }
 
-// newPlan holds the form's bound values; a pointer so huh keeps writing to it as the Model is copied.
-type newPlan struct{ project, slug, title string }
+// infoMsg only sets the footer.
+type infoMsg doneMsg
+
+type blocksMsg struct {
+	gen   int
+	panes map[string]string
+}
+
+// checkoutMsg carries a picked checkout whose origin matched; Update saves it, then runs next.
+type checkoutMsg struct {
+	project, dir string
+	next         next
+}
+
+// argsMsg asks for extra claude args once preflight has passed.
+type argsMsg struct {
+	p        plan.Plan
+	checkout string
+	bg       bool
+}
+
+type startMsg struct{ t launch.Target }
+
+type tailMsg struct {
+	gen    int
+	id     string
+	text   string
+	failed bool // the pane is gone or rex failed: stop polling
+}
+
+// next continues a launch once the plan's checkout is known.
+type next func(m *Model, checkout string) tea.Cmd
 
 type item struct {
 	p      plan.Plan
 	states map[string]string
+	panes  map[string]string
 }
 
 func (i item) Title() string { return i.p.Title }
 func (i item) Description() string {
-	return fmt.Sprintf("%-8s %s%s", i.p.Status, i.p.Rel, prLine(i.p, i.states))
+	s := fmt.Sprintf("%-8s %s%s", i.p.Status, i.p.Rel, prLine(i.p, i.states))
+	if _, ok := i.panes[i.p.Slug]; ok {
+		s += " ▶ pane"
+	}
+	return s
 }
 func (i item) FilterValue() string { return i.p.Rel + " " + i.p.Title + " " + i.p.Status }
 
@@ -89,31 +135,43 @@ func prLine(p plan.Plan, states map[string]string) string {
 
 type Model struct {
 	root   string
+	cfg    *config.Config
 	r      run.Runner
 	list   list.Model
 	states map[string]string
+	panes  map[string]string // Rex block ids by label, from the last load
 	all    bool
 	gen    int // bumped on every load so late gh answers from an old load are dropped
 
 	detail *viewport.Model // non-nil while the detail view is open
 	cur    plan.Plan
+	tail   string // capture of cur's pane, shown in the detail view
+	tailG  int    // bumped when the detail view closes so a running tail loop stops
+	tailOn bool   // a tail loop is running for the open detail view
 
 	footer  string    // one line under the list: confirm prompt, result or error
 	confirm string    // status awaiting y/n for cur, "" when not confirming
-	form    *huh.Form // non-nil while the new-plan form is open
-	draft   *newPlan
+	form    *huh.Form // non-nil while a form is open
+	title   string    // the open form's heading
+	submit  func(m *Model) tea.Cmd
 }
 
-func New(root string, r run.Runner) Model {
+func New(cfg *config.Config, r run.Runner) Model {
 	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
 	l.Title = "plandeck"
 	l.SetStatusBarItemName("plan", "plans")
 	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh} }
 	l.AdditionalFullHelpKeys = func() []key.Binding {
-		return []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop}
+		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyRun, keyBg, keyFocus}
+		for _, a := range cfg.Actions {
+			ks = append(ks, key.NewBinding(key.WithKeys(a.Key), key.WithHelp(a.Key, a.Name)))
+		}
+		return ks
 	}
 	l.KeyMap.NextPage.SetKeys("right", "l", "pgdown", "f") // "d" is set done
-	return Model{root: root, r: r, list: l, states: map[string]string{}}
+	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
+	l.KeyMap.GoToEnd.SetKeys("end")
+	return Model{root: cfg.Root(), cfg: cfg, r: r, list: l, states: map[string]string{}, panes: map[string]string{}}
 }
 
 func (m Model) Init() tea.Cmd { return tea.Batch(m.load(), tea.RequestBackgroundColor) }
@@ -124,6 +182,32 @@ func (m Model) load() tea.Cmd {
 		ps, err := plan.List(root, "*", all)
 		return plansMsg{gen, ps, err}
 	}
+}
+
+func (m Model) blocks(gen int) tea.Cmd {
+	if !rex.Available() {
+		return nil
+	}
+	r := m.r
+	return func() tea.Msg {
+		panes, err := rex.Blocks(context.Background(), r)
+		if err != nil {
+			return infoMsg{err: err}
+		}
+		return blocksMsg{gen, panes}
+	}
+}
+
+// capture reads id's screen after wait; the reply keeps the loop going while the detail view is open.
+func (m Model) capture(gen int, id string, wait time.Duration) tea.Cmd {
+	r := m.r
+	return tea.Tick(wait, func(time.Time) tea.Msg {
+		out, err := rex.Capture(context.Background(), r, id)
+		if err != nil {
+			out = "capture failed: " + err.Error()
+		}
+		return tailMsg{gen, id, out, err != nil}
+	})
 }
 
 func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
@@ -158,12 +242,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.list.NewStatusMessage("error: " + msg.err.Error())
 		}
-		m.states = map[string]string{}
+		m.states, m.panes = map[string]string{}, map[string]string{}
 		items := make([]list.Item, len(msg.plans))
-		cmds := []tea.Cmd{}
+		cmds := []tea.Cmd{m.blocks(m.gen)}
 		seen := map[string]bool{}
 		for i, p := range msg.plans {
-			items[i] = item{p, m.states}
+			items[i] = item{p, m.states, m.panes}
 			for _, pr := range p.PRs {
 				if k := ghpr.Key(p.Repo, pr); !seen[k] {
 					seen[k] = true
@@ -181,6 +265,65 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.gen++
 		return m, m.load()
+
+	case infoMsg:
+		m.footer = msg.info
+		if msg.err != nil {
+			m.footer = "error: " + msg.err.Error()
+		}
+		return m, nil
+
+	case blocksMsg:
+		if msg.gen == m.gen {
+			for k, v := range msg.panes { // fill, not replace: the list items share this map
+				m.panes[k] = v
+			}
+			if id, ok := m.panes[m.cur.Slug]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
+				m.tailOn = true
+				return m, m.capture(m.tailG, id, 0)
+			}
+		}
+		return m, nil
+
+	case checkoutMsg:
+		if err := m.cfg.SaveProject(msg.project, msg.dir); err != nil {
+			m.footer = "error: " + err.Error()
+			return m, nil
+		}
+		cmd := msg.next(&m, msg.dir)
+		return m, cmd
+
+	case argsMsg:
+		cmd := m.askArgs(msg)
+		return m, cmd
+
+	case startMsg:
+		t, r := msg.t, m.r
+		if t.Bg || rex.Available() {
+			return m, func() tea.Msg {
+				out, err := launch.Start(context.Background(), r, t)
+				info := "started " + t.Label
+				if out != "" {
+					info += ": " + out
+				}
+				return doneMsg{info, err}
+			}
+		}
+		c := exec.Command(t.Argv[0], t.Argv[1:]...) // no Rex: claude takes the terminal until it exits
+		c.Dir = t.Dir
+		return m, tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"claude exited (" + t.Label + ")", err} })
+
+	case tailMsg:
+		if msg.gen != m.tailG || m.detail == nil {
+			return m, nil
+		}
+		m.tail = msg.text
+		m.renderDetail()
+		if msg.failed {
+			m.tailOn = false
+			return m, nil
+		}
+		return m, m.capture(msg.gen, msg.id, tailTick)
 
 	case stateMsg:
 		if msg.gen == m.gen {
@@ -213,8 +356,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		it, sel := m.list.SelectedItem().(item)
 		switch {
 		case key.Matches(msg, keyNew):
-			cmd := m.openForm(it.p.Project) // own statement: it mutates m before m is returned
+			cmd := m.newPlanForm(it.p.Project) // own statement: it mutates m before m is returned
 			return m, cmd
+		case sel && key.Matches(msg, keyRun, keyBg):
+			p, bg, r, root := it.p, msg.String() == "G", m.r, m.root
+			cmd := m.withCheckout(p, func(_ *Model, co string) tea.Cmd {
+				return func() tea.Msg {
+					if err := launch.Check(context.Background(), r, root, p, co); err != nil {
+						return infoMsg{err: err}
+					}
+					return argsMsg{p, co, bg}
+				}
+			})
+			return m, cmd
+		case sel && key.Matches(msg, keyFocus):
+			id, ok := m.panes[it.p.Slug]
+			if !ok {
+				m.footer = "no pane labelled " + it.p.Slug
+				return m, nil
+			}
+			r := m.r
+			return m, func() tea.Msg { return infoMsg{err: rex.Focus(context.Background(), r, id)} }
 		case sel && key.Matches(msg, keyEdit):
 			return m, editor(it.p.Path)
 		case sel && key.Matches(msg, keyReady, keyDone, keyDrop):
@@ -227,10 +389,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.footer = fmt.Sprintf("set %s from %s to %s? y/n", it.p.Rel, it.p.Status, st)
 			return m, nil
 		case key.Matches(msg, keyOpen):
-			if it, ok := m.list.SelectedItem().(item); ok {
-				vp := viewport.New(viewport.WithWidth(m.list.Width()), viewport.WithHeight(m.list.Height()-1))
-				m.detail, m.cur = &vp, it.p
-				m.renderDetail()
+			if !sel {
+				return m, nil
+			}
+			vp := viewport.New(viewport.WithWidth(m.list.Width()), viewport.WithHeight(m.list.Height()-1))
+			m.detail, m.cur, m.tail = &vp, it.p, ""
+			m.renderDetail()
+			if id, ok := m.panes[it.p.Slug]; ok {
+				m.tailOn = true
+				return m, m.capture(m.tailG, id, 0)
 			}
 			return m, nil
 		case key.Matches(msg, keyRefresh):
@@ -241,6 +408,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gen++
 			return m, m.load()
 		}
+		if a, ok := m.action(msg.String()); ok && sel {
+			cmd := m.runAction(a, it.p)
+			return m, cmd
+		}
 	}
 	if m.form != nil {
 		return m.updateForm(msg)
@@ -250,8 +421,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m *Model) openForm(project string) tea.Cmd {
-	m.draft = &newPlan{project: project}
+func (m *Model) openForm(title string, submit func(m *Model) tea.Cmd, fields ...huh.Field) tea.Cmd {
+	m.title, m.submit = title, submit
+	m.form = huh.NewForm(huh.NewGroup(fields...)).WithShowHelp(true)
+	return m.form.Init()
+}
+
+func (m *Model) newPlanForm(project string) tea.Cmd {
 	var projects []string
 	if ds, err := os.ReadDir(m.root); err == nil {
 		for _, d := range ds {
@@ -266,17 +442,85 @@ func (m *Model) openForm(project string) tea.Cmd {
 		}
 		return nil
 	}
-	m.form = huh.NewForm(huh.NewGroup(
-		huh.NewInput().Title("Project").Suggestions(projects).Value(&m.draft.project).Validate(notEmpty),
-		huh.NewInput().Title("Slug").Value(&m.draft.slug).Validate(func(s string) error {
+	var slug, title string
+	submit := func(m *Model) tea.Cmd {
+		root, r := m.root, m.r
+		pr := strings.TrimSpace(project)
+		co := m.cfg.Projects[pr] // read here: the map is only touched on the Update goroutine
+		return func() tea.Msg {
+			f, err := plan.Create(root, pr, slug, strings.TrimSpace(title), repoOf(r, co, root, pr), time.Now())
+			return doneMsg{"created " + f, err}
+		}
+	}
+	return m.openForm("New plan", submit,
+		huh.NewInput().Title("Project").Suggestions(projects).Value(&project).Validate(notEmpty),
+		huh.NewInput().Title("Slug").Value(&slug).Validate(func(s string) error {
 			if !plan.SlugRE.MatchString(s) {
 				return fmt.Errorf("a-z 0-9 -, starting with a letter or digit")
 			}
 			return nil
 		}),
-		huh.NewInput().Title("Title").Value(&m.draft.title),
-	)).WithShowHelp(true)
-	return m.form.Init()
+		huh.NewInput().Title("Title").Value(&title),
+	)
+}
+
+// withCheckout runs fn with p's checkout, first asking for the folder when the project has none.
+func (m *Model) withCheckout(p plan.Plan, fn next) tea.Cmd {
+	if co := m.cfg.Projects[p.Project]; co != "" {
+		return fn(m, co)
+	}
+	home, _ := os.UserHomeDir()
+	var dir string
+	r := m.r
+	return m.openForm("Checkout for "+p.Project+" ("+p.Repo+")", func(*Model) tea.Cmd {
+		return func() tea.Msg {
+			ctx := context.Background()
+			if !gitx.IsMainCheckout(ctx, r, dir) {
+				return infoMsg{err: fmt.Errorf("%s is not the top of a main checkout (not a subfolder or linked worktree)", dir)}
+			}
+			// A plan without repo (new project) takes any GitHub origin.
+			if o := gitx.Origin(ctx, r, dir); o == "" || (p.Repo != "" && o != p.Repo) {
+				return infoMsg{err: fmt.Errorf("%s: origin is %q, plan repo is %q", dir, o, p.Repo)}
+			}
+			return checkoutMsg{p.Project, dir, fn}
+		}
+	}, huh.NewFilePicker().Title("Pick the main checkout (enter selects a folder)").
+		DirAllowed(true).FileAllowed(false).CurrentDirectory(home).Picking(true).Height(15).Value(&dir))
+}
+
+func (m *Model) askArgs(a argsMsg) tea.Cmd {
+	var extra string
+	how := "in a pane"
+	if a.bg {
+		how = "in the background"
+	}
+	return m.openForm("Run "+a.p.Slug+" "+how, func(*Model) tea.Cmd {
+		// shortcut: split on spaces, so a quoted value with spaces breaks; use a shell-words splitter if that is ever needed.
+		t := launch.Run(a.p, a.checkout, a.bg, strings.Fields(extra))
+		return func() tea.Msg { return startMsg{t} }
+	}, huh.NewInput().Title("Extra claude args (enter for none)").Placeholder("--model sonnet").Value(&extra))
+}
+
+func (m Model) action(k string) (config.Action, bool) {
+	for _, a := range m.cfg.Actions {
+		if a.Key == k {
+			return a, true
+		}
+	}
+	return config.Action{}, false
+}
+
+func (m *Model) runAction(a config.Action, p plan.Plan) tea.Cmd {
+	if a.Where == config.AgentPane {
+		r := m.r
+		return func() tea.Msg {
+			err := launch.Send(context.Background(), r, a, p)
+			return infoMsg{"sent " + a.Name + " to " + p.Slug, err}
+		}
+	}
+	return m.withCheckout(p, func(_ *Model, co string) tea.Cmd {
+		return func() tea.Msg { return startMsg{launch.Action(a, p, co)} }
+	})
 }
 
 func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -297,19 +541,19 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case huh.StateCompleted:
 		m.form = nil
-		d, root := *m.draft, m.root
-		return m, func() tea.Msg {
-			project := strings.TrimSpace(d.project)
-			f, err := plan.Create(root, project, d.slug, strings.TrimSpace(d.title), repoOf(root, project), time.Now())
-			return doneMsg{"created " + f, err}
-		}
+		cmd := m.submit(&m)
+		return m, cmd
 	}
 	return m, cmd
 }
 
-// repoOf borrows the repo from another plan in the project; "" for a new project.
-// shortcut: guesses from siblings, switch to the PR 3 project table's origin when it exists.
-func repoOf(root, project string) string {
+// repoOf is the project's checkout origin when known, else the repo of another plan in the project.
+func repoOf(r run.Runner, checkout, root, project string) string {
+	if checkout != "" {
+		if o := gitx.Origin(context.Background(), r, checkout); o != "" {
+			return o
+		}
+	}
 	ps, _ := plan.List(root, project, true)
 	for _, p := range ps {
 		if p.Repo != "" {
@@ -334,7 +578,8 @@ func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case msg.String() == "ctrl+c":
 		return m, tea.Quit
 	case key.Matches(msg, keyBack):
-		m.detail = nil
+		m.detail, m.tail, m.tailOn = nil, "", false
+		m.tailG++
 		return m, nil
 	}
 	vp, cmd := m.detail.Update(msg)
@@ -370,6 +615,11 @@ func (m *Model) renderDetail() {
 		lines = lines[max(0, len(lines)-logTail):]
 		b.WriteString("\n" + bold.Render("## Log") + "\n" + strings.Join(lines, "\n") + "\n")
 	}
+	if m.tail != "" {
+		lines := strings.Split(strings.TrimRight(m.tail, "\n"), "\n")
+		lines = lines[max(0, len(lines)-paneTail):]
+		b.WriteString("\n" + bold.Render("## Pane") + "\n" + strings.Join(lines, "\n") + "\n")
+	}
 	// Word wrap here; the viewport's SoftWrap breaks mid-word.
 	m.detail.SetContent(lipgloss.NewStyle().Width(m.detail.Width()).Render(b.String()))
 }
@@ -379,7 +629,7 @@ func (m Model) View() tea.View {
 	if m.detail != nil {
 		s = m.detail.View() + "\n" + faint.Render("esc back · j/k scroll · ctrl+c quit")
 	} else if m.form != nil {
-		s = bold.Render("New plan") + "\n\n" + m.form.View()
+		s = bold.Render(m.title) + "\n\n" + m.form.View()
 	} else {
 		s = m.list.View() + "\n" + m.footer
 	}

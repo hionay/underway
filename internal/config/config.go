@@ -1,0 +1,169 @@
+// Package config reads ~/.config/plandeck/config.toml: plans dir, project checkouts and prompt actions.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/hionay/plandeck/internal/plan"
+)
+
+// Action is a prompt action: a key that starts Claude with a prompt.
+type Action struct {
+	Key    string `toml:"key"`
+	Name   string `toml:"name"`
+	Where  string `toml:"where"` // NewPane or AgentPane
+	Prompt string `toml:"prompt"`
+	Effort string `toml:"effort"`
+	Model  string `toml:"model"`
+}
+
+const (
+	NewPane   = "new-pane"
+	AgentPane = "agent-pane"
+)
+
+// Defaults are the built-in actions; a config entry with the same key replaces one.
+var Defaults = []Action{
+	{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {slug}", Effort: "high"},
+}
+
+// reserved are list and app keys an action may not take.
+const reserved = "jklfq/?nerdxgGaRAc"
+
+type Config struct {
+	PlansDir string            `toml:"plans_dir"`
+	Projects map[string]string `toml:"projects"` // project name -> main checkout
+	Actions  []Action          `toml:"actions"`
+	path     string
+}
+
+const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
+# plans_dir = "~/plans"
+
+# Project name = main checkout. The app fills this in the first time you launch for a project.
+[projects]
+
+# Prompt actions. An entry with a built-in key (w) replaces it.
+# where = "new-pane" starts claude in the plan's worktree, else its checkout;
+# where = "agent-pane" sends the prompt into the plan's running pane.
+# {slug} and {path} in prompt are replaced.
+# [[actions]]
+# key = "w"
+# name = "write"
+# where = "new-pane"
+# prompt = "/plan-write {slug}"
+# effort = "high"
+`
+
+// Path is $XDG_CONFIG_HOME/plandeck/config.toml, else ~/.config/plandeck/config.toml.
+func Path() string {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".config")
+	}
+	return filepath.Join(dir, "plandeck", "config.toml")
+}
+
+// Load reads path, writing the initial file first if it does not exist.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		b = []byte(initial)
+		if err = os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+			err = os.WriteFile(path, b, 0o644)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	c := &Config{path: path}
+	if _, err := toml.Decode(string(b), c); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if c.Projects == nil {
+		c.Projects = map[string]string{}
+	}
+	for k, v := range c.Projects {
+		c.Projects[k] = expand(v)
+	}
+	acts := append([]Action(nil), Defaults...)
+next:
+	for _, a := range c.Actions {
+		if a.Key != "" && strings.Contains(reserved, a.Key) {
+			return nil, fmt.Errorf("%s: action %q: key %q is taken by plandeck", path, a.Name, a.Key)
+		}
+		if len([]rune(a.Key)) != 1 || a.Prompt == "" || (a.Where != NewPane && a.Where != AgentPane) {
+			return nil, fmt.Errorf("%s: action %q needs a one-character key, a prompt, and where = %q or %q", path, a.Name, NewPane, AgentPane)
+		}
+		for i := range acts {
+			if acts[i].Key == a.Key {
+				acts[i] = a
+				continue next
+			}
+		}
+		acts = append(acts, a)
+	}
+	c.Actions = acts
+	return c, nil
+}
+
+// Root is the plans dir: PLANS_DIR, else plans_dir, else ~/plans.
+func (c *Config) Root() string {
+	if os.Getenv("PLANS_DIR") == "" && c.PlansDir != "" {
+		return expand(c.PlansDir)
+	}
+	return plan.Dir()
+}
+
+// SaveProject records a project's checkout. It inserts one line under [projects]
+// instead of re-encoding, so the file's comments and order survive.
+func (c *Config) SaveProject(name, dir string) error {
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		return err
+	}
+	line := strconv.Quote(name) + " = " + strconv.Quote(dir)
+	lines := strings.Split(string(b), "\n")
+	at := -1
+	for i, l := range lines {
+		if strings.TrimSpace(l) == "[projects]" {
+			at = i + 1
+			break
+		}
+	}
+	var s string
+	if at < 0 {
+		s = strings.TrimRight(string(b), "\n") + "\n\n[projects]\n" + line + "\n"
+	} else {
+		s = strings.Join(append(lines[:at], append([]string{line}, lines[at:]...)...), "\n")
+	}
+	var check Config
+	if _, err := toml.Decode(s, &check); err != nil || check.Projects[name] != dir {
+		return fmt.Errorf("%s: could not add project %s, edit it by hand", c.path, name)
+	}
+	tmp := c.path + ".tmp" // rename, so a crash mid-write cannot truncate the config
+	if err := os.WriteFile(tmp, []byte(s), 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, c.path); err != nil {
+		return err
+	}
+	c.Projects[name] = dir
+	return nil
+}
+
+func expand(p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, rest)
+	}
+	return p
+}
