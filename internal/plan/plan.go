@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -24,6 +25,9 @@ type Plan struct {
 	BlockedBy []string
 	Title     string
 	Body      string // everything after the front matter
+	// Created is local midnight of the first dated Log line, else the file's mtime;
+	// zero when the file could not be read.
+	Created time.Time
 }
 
 // Hidden reports whether the plan is left out of the default listing.
@@ -83,6 +87,17 @@ func Load(root, path string) (Plan, error) {
 			p.Title = strings.TrimSpace(t)
 			break
 		}
+	}
+	for line := range strings.SplitSeq(p.Section("Log"), "\n") {
+		if len(line) >= 12 && strings.HasPrefix(line, "- ") {
+			if t, err := time.ParseInLocation(time.DateOnly, line[2:12], time.Local); err == nil {
+				p.Created = t
+				return p, nil
+			}
+		}
+	}
+	if fi, err := os.Stat(path); err == nil {
+		p.Created = fi.ModTime()
 	}
 	return p, nil
 }

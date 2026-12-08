@@ -4,20 +4,25 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/hionay/plandeck/internal/config"
+	"github.com/hionay/plandeck/internal/ghpr"
 	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 )
 
-// TestListFlow drives the list: rows load with PR states, close is refused for open PRs,
-// and x then y drops the selected plan on disk.
-func TestListFlow(t *testing.T) {
+const openPR = `{"state":"OPEN","statusCheckRollup":[],"reviewDecision":""}`
+
+// setup copies the fixtures to a temp root and returns a config for it.
+func setup(t *testing.T) (string, *config.Config) {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../testdata/plans")); err != nil {
 		t.Fatal(err)
@@ -32,9 +37,58 @@ func TestListFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return root, cfg
+}
+
+// TestFilterKeepsOrder: a PR state that would re-sort the list arrives while a filter is
+// being typed; the order must not change under the cursor.
+func TestFilterKeepsOrder(t *testing.T) {
+	_, cfg := setup(t)
+	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		if name == "gh" && args[2] == "1" {
+			time.Sleep(500 * time.Millisecond)
+			return []byte(`{"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"}]}`), nil
+		}
+		if name == "gh" {
+			return []byte(openPR), nil
+		}
+		return nil, nil
+	}}
+	tm := teatest.NewTestModel(t, New(cfg, r), teatest.WithInitialTermSize(120, 30))
+	wait := func(s string) {
+		t.Helper()
+		teatest.WaitFor(t, tm.Output(), func(b []byte) bool { return bytes.Contains(b, []byte(s)) },
+			teatest.WithDuration(3*time.Second))
+	}
+	wait("alpha/active.md")
+	tm.Type("/alpha")
+	wait("ci failed")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	tm.Type("q")
+	m := tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second)).(Model)
+
+	var got, want []string
+	for _, it := range m.list.Items() {
+		got = append(got, it.(item).p.Rel)
+	}
+	for _, p := range rank(m.plans, map[string]ghpr.PR{}, m.status) { // the order before any PR state arrived
+		want = append(want, p.Rel)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("order changed under the filter:\n got %v\nwant %v", got, want)
+	}
+	if moved := rank(m.plans, m.states, m.status); moved[1].Rel != "alpha/active.md" {
+		t.Errorf("control: with ci failed, alpha/active.md should rank second, got %v", moved[1].Rel)
+	}
+}
+
+// TestListFlow drives the list: rows load with PR states, close is refused for open PRs,
+// and x then y drops the selected plan on disk.
+func TestListFlow(t *testing.T) {
+	root, cfg := setup(t)
 	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
 		if name == "gh" {
-			return []byte("OPEN\n"), nil
+			return []byte(openPR), nil
 		}
 		return nil, nil
 	}}
@@ -46,6 +100,7 @@ func TestListFlow(t *testing.T) {
 			teatest.WithDuration(3*time.Second))
 	}
 	wait("#1:OPEN")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnd}) // alpha/active.md is the oldest plan, so last
 	tm.Type("c")
 	wait("not every PR is MERGED")
 	tm.Type("x")

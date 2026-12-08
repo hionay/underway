@@ -9,6 +9,17 @@ plandeck ls [project] [-a]   # same output as the `plans` shell function
 plandeck new <slug> [title]  # create a draft, print its path (same as `plan`)
 ```
 
+## The list
+
+```
+active   2026-12-02 web/checkout.md #41:OPEN ✗ci  → ci failed
+ready    2026-11-20 api/rate-limits.md  → run
+draft    2026-12-08 api/search.md
+active   2026-11-28 web/auth.md #39:OPEN …ci approved o/infra#7:MERGED
+```
+
+Plans that need you come first, newest first after that, and the `→` tag says why: `fix front matter`, `close` (every PR merged), `ci failed`, `changes requested`, or `run` (ready and not blocked). Drafts never get a tag. PR marks: `✗ci` failed checks, `…ci` running, `changes` or `approved` from review. A PR written as `owner/repo#n` is looked up in that repo. While a filter is active the order stays put. `plandeck ls` keeps its alphabetical order.
+
 ## Keys
 
 | Key | Action |
