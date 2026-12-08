@@ -292,3 +292,23 @@ func TestFooterWraps(t *testing.T) {
 		t.Errorf("selected row hidden:\n%s", strings.Join(lines, "\n"))
 	}
 }
+
+// TestQuitWarnsDuringHandover: q with a handover waiting warns first; a second q quits.
+func TestQuitWarnsDuringHandover(t *testing.T) {
+	_, cfg := setup(t)
+	m := New(cfg, &run.Fake{})
+	m.handing["alpha/active"] = true
+	q := tea.KeyPressMsg{Code: 'q', Text: "q"}
+	next, cmd := m.Update(q)
+	m = next.(Model)
+	if cmd != nil || !strings.Contains(m.footer, "q again to quit") {
+		t.Fatalf("first q: footer %q, cmd %v", m.footer, cmd != nil)
+	}
+	_, cmd = m.Update(q)
+	if cmd == nil {
+		t.Fatal("second q: no quit")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("second q did not quit")
+	}
+}

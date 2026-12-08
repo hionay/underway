@@ -90,7 +90,14 @@ func Check(ctx context.Context, r run.Runner, root string, p plan.Plan, checkout
 			return err
 		}
 	}
-	return Preflight(p, siblings, gitx.Origin(ctx, r, checkout), exists(Worktree(checkout, p.Slug)), panes)
+	origin := gitx.Origin(ctx, r, checkout)
+	if p.Repo == "" && origin != "" { // a new project's first plan has no repo yet: the checkout it runs in names it
+		if err := plan.SetRepo(p.Path, origin); err != nil {
+			return err
+		}
+		p.Repo = origin
+	}
+	return Preflight(p, siblings, origin, exists(Worktree(checkout, p.Slug)), panes)
 }
 
 // Action builds a new-pane action's start: the plan's worktree if it has one, else the checkout.

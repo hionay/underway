@@ -141,6 +141,35 @@ func TestClose(t *testing.T) {
 		}
 	})
 
+	t.Run("dropped cleans up without merged PRs", func(t *testing.T) {
+		co, p := scratch(t)
+		p.Status = "dropped"
+		r := &gitRex{}
+		steps, err := CloseSteps(ctx, r, p, co, panes, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := closeAll(t, steps); i != -1 || len(steps) != 3 {
+			t.Fatalf("%d steps, failed at %d", len(steps), i)
+		}
+		if q, _ := plan.Load(filepath.Dir(p.Path), p.Path); q.Status != "active" { // the file is untouched; p.Status was set in memory only
+			t.Errorf("status %s", q.Status)
+		}
+	})
+
+	t.Run("Check fills an empty repo from the checkout", func(t *testing.T) {
+		t.Setenv("REX_BLOCK", "") // Check would ask Rex for panes
+		co, p := scratch(t)
+		git(t, co, "remote", "add", "origin", "https://github.com/o/r.git")
+		root := filepath.Dir(filepath.Dir(p.Path))
+		if err := Check(ctx, &gitRex{}, root, p, co); err != nil {
+			t.Fatal(err)
+		}
+		if q, _ := plan.Load(root, p.Path); q.Repo != "o/r" {
+			t.Errorf("repo %q", q.Repo)
+		}
+	})
+
 	t.Run("already done, nothing left", func(t *testing.T) {
 		co, p := scratch(t)
 		git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "s"))

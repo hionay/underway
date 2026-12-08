@@ -37,7 +37,10 @@ func mainErr(args []string) error {
 		_, err = tea.NewProgram(ui.New(cfg, r)).Run()
 		return err
 	}
-	root := plan.Dir() // agents and hooks call ls and new: a broken config must not break them
+	root := plan.Dir() // agents and hooks call ls and new: a broken config must not break them, only lose plans_dir
+	if cfg, err := config.Load(config.Path()); err == nil {
+		root = cfg.Root()
+	}
 	switch args[0] {
 	case "ls":
 		return ls(context.Background(), os.Stdout, r, root, args[1:])
