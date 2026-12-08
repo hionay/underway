@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hionay/plandeck/internal/gitx"
 	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 )
@@ -25,19 +26,10 @@ func newPlan(ctx context.Context, w io.Writer, r run.Runner, root string, args [
 	}
 	project := filepath.Base(filepath.Dir(strings.TrimSpace(string(common))))
 	url, _ := r.Output(ctx, "git", "remote", "get-url", "origin")
-	f, err := plan.Create(root, project, args[0], strings.Join(args[1:], " "), repoFromURL(string(url)), time.Now())
+	f, err := plan.Create(root, project, args[0], strings.Join(args[1:], " "), gitx.RepoFromURL(string(url)), time.Now())
 	if err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(w, f)
 	return err
-}
-
-// repoFromURL turns a GitHub remote URL into owner/name, "" for anything else.
-func repoFromURL(url string) string {
-	_, after, ok := strings.Cut(strings.TrimSpace(url), "github.com")
-	if !ok || after == "" || (after[0] != ':' && after[0] != '/') {
-		return ""
-	}
-	return strings.TrimSuffix(strings.TrimSuffix(after[1:], "/"), ".git")
 }

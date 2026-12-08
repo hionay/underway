@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 	"github.com/hionay/plandeck/internal/ui"
@@ -27,11 +28,16 @@ func main() {
 }
 
 func mainErr(args []string) error {
-	root, r := plan.Dir(), run.Exec{}
+	r := run.Exec{}
 	if len(args) == 0 {
-		_, err := tea.NewProgram(ui.New(root, r)).Run()
+		cfg, err := config.Load(config.Path())
+		if err != nil {
+			return err
+		}
+		_, err = tea.NewProgram(ui.New(cfg, r)).Run()
 		return err
 	}
+	root := plan.Dir() // agents and hooks call ls and new: a broken config must not break them
 	switch args[0] {
 	case "ls":
 		return ls(context.Background(), os.Stdout, r, root, args[1:])
