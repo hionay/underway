@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
@@ -104,6 +105,102 @@ func TestResortKeepsCursor(t *testing.T) {
 	if i := m.list.Index(); i == last || m.list.SelectedItem().(item).p.Rel != "alpha/active.md" {
 		t.Errorf("index %d, selected %v", i, m.list.SelectedItem().(item).p.Rel)
 	}
+}
+
+// TestLiveReload: an edit to a plan shows up in the open detail view without R and costs
+// no gh calls; deleting the file keeps the old copy on screen.
+func TestLiveReload(t *testing.T) {
+	root, cfg := setup(t)
+	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		if name == "gh" {
+			return []byte(openPR), nil
+		}
+		return nil, nil
+	}}
+	tm := teatest.NewTestModel(t, New(cfg, r), teatest.WithInitialTermSize(120, 30))
+	wait := func(s string, d time.Duration) {
+		t.Helper()
+		teatest.WaitFor(t, tm.Output(), func(b []byte) bool { return bytes.Contains(b, []byte(s)) },
+			teatest.WithDuration(d))
+	}
+	wait("#1:OPEN", 3*time.Second)
+	calls := len(r.Calls())
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnd}) // alpha/active.md is the oldest plan, so last
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait("alpha/active.md · o/r", 3*time.Second) // the detail header; list rows never print this
+	f := filepath.Join(root, "alpha", "active.md")
+	w, err := os.OpenFile(f, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.WriteString("- 2026-01-03 c\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	wait("2026-01-03 c", 8*time.Second)
+	if got := len(r.Calls()); got != calls {
+		t.Errorf("reload made %d gh calls", got-calls)
+	}
+	if err := os.Remove(f); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * time.Second) // one reload tick and then some
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	tm.Type("q")
+	m := tm.FinalModel(t, teatest.WithFinalTimeout(3*time.Second)).(Model)
+	if slices.ContainsFunc(m.plans, func(p plan.Plan) bool { return p.Rel == "alpha/active.md" }) {
+		t.Fatal("no reload after the delete; the test proved nothing")
+	}
+	if m.cur.Title != "Alpha one" || !strings.Contains(m.cur.Body, "2026-01-03 c") {
+		t.Errorf("detail lost its copy: %q", m.cur.Title)
+	}
+}
+
+// TestReloadUnderFilter: a reload that would re-rank the plans keeps the filtered order
+// and never blanks the filtered rows.
+func TestReloadUnderFilter(t *testing.T) {
+	_, cfg := setup(t)
+	var tm tea.Model = New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := tm.(Model)
+	ps, err := plan.List(m.root, "*", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, _ = m.Update(plansMsg{plans: ps})
+	m = tm.(Model)
+	m.list.SetFilterText("alpha")
+	before := rels(m.list.Items())
+	visible := len(m.list.VisibleItems())
+	if m.list.FilterState() == list.Unfiltered || visible == 0 {
+		t.Fatalf("setup: filter %v, %d visible", m.list.FilterState(), visible)
+	}
+	ps2 := slices.Clone(ps)
+	for i := range ps2 { // what an agent's write does to a plan without a dated Log line
+		if ps2[i].Rel == "alpha/active.md" {
+			ps2[i].Created = time.Now().Add(time.Hour)
+			ps2[i].Title = "Alpha renamed"
+		}
+	}
+	tm, _ = m.Update(plansMsg{plans: ps2})
+	m = tm.(Model)
+	if got := rels(m.list.Items()); !slices.Equal(got, before) {
+		t.Errorf("order changed under the filter:\n got %v\nwant %v", got, before)
+	}
+	if n := len(m.list.VisibleItems()); n != visible {
+		t.Errorf("%d rows visible after reload, want %d", n, visible)
+	}
+	if !slices.ContainsFunc(m.list.Items(), func(i list.Item) bool { return i.(item).p.Title == "Alpha renamed" }) {
+		t.Error("row contents not updated")
+	}
+}
+
+func rels(items []list.Item) []string {
+	var out []string
+	for _, it := range items {
+		out = append(out, it.(item).p.Rel)
+	}
+	return out
 }
 
 // TestListFlow drives the list: rows load with PR states, close is refused for open PRs,

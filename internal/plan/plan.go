@@ -3,6 +3,7 @@ package plan
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,20 @@ func List(root, project string, all bool) ([]Plan, error) {
 		}
 	}
 	return out, nil
+}
+
+// Stamp changes when any root/*/*.md is added, removed, or changes mtime or size.
+func Stamp(root string) string {
+	files, _ := filepath.Glob(filepath.Join(root, "*", "*.md"))
+	var b strings.Builder
+	for _, f := range files {
+		b.WriteString(f)
+		if fi, err := os.Stat(f); err == nil {
+			fmt.Fprintf(&b, " %d %d", fi.ModTime().UnixNano(), fi.Size())
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 // Load reads one plan. A broken front matter gives Status Invalid, not an error;

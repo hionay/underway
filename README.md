@@ -43,7 +43,7 @@ blocked_by: []         # slugs of plans that must be done first
 - 2026-12-08 Captured.
 ```
 
-There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change by hand shows up on the next refresh (`R`).
+There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change shows up within a few seconds, open detail view included. Open PRs are checked again every minute, and `R` refetches everything.
 
 Plans that need you come first, newest first after that, and the `→` tag at the end of the row says why: `fix front matter`, `close` (every PR merged), `ci failed`, `changes requested`, or `run` (ready and not blocked). Drafts never get a tag. Next to each PR, `✗ci` means failed checks, `…ci` running checks, and `changes` or `approved` the review decision. A PR written as `owner/repo#n` is looked up in that repo. While you type a filter the order stays put.
 
@@ -62,7 +62,7 @@ flowchart LR
 
 ## A plan from start to finish
 
-1. **Capture it.** Press `n`, pick the project, type a slug and a title. You get a draft in `~/plans/<project>/`.
+1. **Capture it.** Press `n`, pick the project, type a slug, a title and, if you like, the idea behind it, which goes under `## Why`. You get a draft in `~/plans/<project>/`.
 2. **Write it.** Press `w`. A new pane opens with `claude "/plan-write <slug>"`, and Claude asks you what it needs before filling in Why, Decisions and the PR split. Press `e` whenever you want the file in `$EDITOR`.
 3. **Approve it.** Press `r` to set it `ready`. Only you do this: agents never mark a plan ready, done or dropped.
 4. **Run it.** Press `g`. plandeck checks the plan first (it must be ready, nothing in `blocked_by` can still be open, and the checkout's `origin` must match `repo`), asks for extra Claude args such as `--model sonnet`, then opens a pane labelled with the slug running `claude "implement <plan>" -w <slug>`. `G` runs the same thing in the background instead.

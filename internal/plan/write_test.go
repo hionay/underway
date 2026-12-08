@@ -79,7 +79,7 @@ func TestWriteKeepsSymlink(t *testing.T) {
 
 func TestCreate(t *testing.T) {
 	root := t.TempDir()
-	f, err := Create(root, "proj", "my-slug", "My title", "o/r", day)
+	f, err := Create(root, "proj", "my-slug", "My title", "", "o/r", day)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,13 +88,21 @@ func TestCreate(t *testing.T) {
 	if string(b) != want {
 		t.Fatalf("got %q", b)
 	}
-	if _, err := Create(root, "proj", "my-slug", "x", "", day); err == nil {
+	f, err = Create(root, "proj", "idea", "Idea", "  line one\nline two \n", "o/r", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(f)
+	if want := "# Idea\n\n## Why\n\nline one\nline two\n\n## Log\n- 2026-12-08 Captured.\n"; !strings.HasSuffix(string(b), want) {
+		t.Fatalf("with why: got %q", b)
+	}
+	if _, err := Create(root, "proj", "my-slug", "x", "", "", day); err == nil {
 		t.Fatal("want error when the file exists")
 	}
-	if _, err := Create(root, "proj", "Bad Slug", "x", "", day); err == nil {
+	if _, err := Create(root, "proj", "Bad Slug", "x", "", "", day); err == nil {
 		t.Fatal("want error on a bad slug")
 	}
-	if _, err := Create(root, "..", "ok", "x", "", day); err == nil {
+	if _, err := Create(root, "..", "ok", "x", "", "", day); err == nil {
 		t.Fatal("want error on a bad project")
 	}
 }
