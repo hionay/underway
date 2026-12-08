@@ -13,17 +13,17 @@ import (
 
 // palette is a Kanagawa variant: dragon on a dark terminal, lotus on a light one.
 type palette struct {
-	bg, fg, dim, subtle, blue, green, red, yellow, aqua, violet color.Color
+	bg, fg, dim, subtle, accent, blue, green, red, yellow, aqua, violet color.Color
 }
 
 var (
 	dragon = palette{
-		bg: lipgloss.Color("#181616"), fg: lipgloss.Color("#c5c9c5"), dim: lipgloss.Color("#737c73"), subtle: lipgloss.Color("#393836"),
+		bg: lipgloss.Color("#181616"), fg: lipgloss.Color("#c5c9c5"), dim: lipgloss.Color("#737c73"), subtle: lipgloss.Color("#393836"), accent: lipgloss.Color("#ffa066"),
 		blue: lipgloss.Color("#8ba4b0"), green: lipgloss.Color("#87a987"), red: lipgloss.Color("#c4746e"),
 		yellow: lipgloss.Color("#c4b28a"), aqua: lipgloss.Color("#8ea4a2"), violet: lipgloss.Color("#8992a7"),
 	}
 	lotus = palette{
-		bg: lipgloss.Color("#f2ecbc"), fg: lipgloss.Color("#545464"), dim: lipgloss.Color("#716e61"), subtle: lipgloss.Color("#c9cbd1"),
+		bg: lipgloss.Color("#f2ecbc"), fg: lipgloss.Color("#545464"), dim: lipgloss.Color("#716e61"), subtle: lipgloss.Color("#c9cbd1"), accent: lipgloss.Color("#cc6d00"),
 		blue: lipgloss.Color("#4d699b"), green: lipgloss.Color("#6f894e"), red: lipgloss.Color("#c84053"),
 		yellow: lipgloss.Color("#77713f"), aqua: lipgloss.Color("#597b75"), violet: lipgloss.Color("#624c83"),
 	}
@@ -70,8 +70,8 @@ func (p palette) itemStyles(dark bool) list.DefaultItemStyles {
 	s := list.NewDefaultItemStyles(dark)
 	s.NormalTitle = s.NormalTitle.Foreground(p.fg)
 	s.NormalDesc = s.NormalDesc.Foreground(p.dim)
-	s.SelectedTitle = s.SelectedTitle.Foreground(p.blue).BorderForeground(p.blue)
-	s.SelectedDesc = s.SelectedDesc.Foreground(p.blue).BorderForeground(p.blue)
+	s.SelectedTitle = s.SelectedTitle.Foreground(p.accent).BorderForeground(p.accent)
+	s.SelectedDesc = s.SelectedDesc.Foreground(p.accent).BorderForeground(p.accent)
 	s.DimmedTitle = s.DimmedTitle.Foreground(p.dim)
 	s.DimmedDesc = s.DimmedDesc.Foreground(p.dim)
 	return s
