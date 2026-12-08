@@ -80,7 +80,7 @@ func TestCreated(t *testing.T) {
 	}
 	dated := filepath.Join(dir, "p", "dated.md")
 	undated := filepath.Join(dir, "p", "undated.md")
-	if err := os.WriteFile(dated, []byte("# D\n\n## Log\n- note\n- 2026-03-04 x\n"), 0o644); err != nil {
+	if err := os.WriteFile(dated, []byte("# D\n\n## Log\n- note\n- 2026-01-011 not a date\n- 2026-03-04 x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(undated, []byte("# U\n"), 0o644); err != nil {

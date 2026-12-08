@@ -41,6 +41,8 @@ func TestNeed(t *testing.T) {
 		{"invalid", plan.Plan{Status: plan.Invalid}, nil, nil, "fix front matter"},
 		{"gh failing", active, st(ghpr.PR{State: ghpr.Unknown}, ghpr.PR{State: ghpr.Unknown}), nil, ""},
 		{"not fetched yet", active, nil, nil, ""},
+		{"invalid beats close", plan.Plan{Status: plan.Invalid, Repo: "o/r", PRs: []string{"1"}}, st(merged), nil, "fix front matter"},
+		{"ci beats changes", one, st(ghpr.PR{State: "OPEN", Checks: "fail", Review: "CHANGES_REQUESTED"}), nil, "ci failed"},
 	}
 	for _, c := range cases {
 		if got := need(c.p, c.states, c.status); got != c.want {

@@ -89,7 +89,7 @@ func Load(root, path string) (Plan, error) {
 		}
 	}
 	for line := range strings.SplitSeq(p.Section("Log"), "\n") {
-		if len(line) >= 12 && strings.HasPrefix(line, "- ") {
+		if len(line) >= 12 && strings.HasPrefix(line, "- ") && (len(line) == 12 || line[12] == ' ') {
 			if t, err := time.ParseInLocation(time.DateOnly, line[2:12], time.Local); err == nil {
 				p.Created = t
 				return p, nil

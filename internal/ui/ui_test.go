@@ -77,8 +77,32 @@ func TestFilterKeepsOrder(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("order changed under the filter:\n got %v\nwant %v", got, want)
 	}
-	if moved := rank(m.plans, m.states, m.status); moved[1].Rel != "alpha/active.md" {
+	if moved := rank(m.plans, m.states, m.status); len(moved) < 2 || moved[1].Rel != "alpha/active.md" {
 		t.Errorf("control: with ci failed, alpha/active.md should rank second, got %v", moved[1].Rel)
+	}
+}
+
+// TestResortKeepsCursor: an unfiltered re-sort moves the rows but the cursor stays on the same plan.
+func TestResortKeepsCursor(t *testing.T) {
+	_, cfg := setup(t)
+	var tm tea.Model = New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := tm.(Model)
+	ps, err := plan.List(m.root, "*", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, _ = m.Update(plansMsg{plans: ps})
+	m = tm.(Model)
+	last := len(m.list.Items()) - 1
+	m.list.Select(last) // alpha/active.md, the oldest
+	if m.list.SelectedItem().(item).p.Rel != "alpha/active.md" {
+		t.Fatalf("setup: selected %v", m.list.SelectedItem().(item).p.Rel)
+	}
+	tm, _ = m.Update(stateMsg{key: ghpr.Key("o/r", "1"), pr: ghpr.PR{State: "OPEN", Checks: "fail"}})
+	m = tm.(Model)
+	if i := m.list.Index(); i == last || m.list.SelectedItem().(item).p.Rel != "alpha/active.md" {
+		t.Errorf("index %d, selected %v", i, m.list.SelectedItem().(item).p.Rel)
 	}
 }
 
