@@ -52,16 +52,21 @@ func Create(root, project, slug, title, why, repo string, now time.Time) (string
 }
 
 // SetStatus sets the status value, adding the key if it is missing.
-func SetStatus(path, status string) error {
+func SetStatus(path, status string) error { return setScalar(path, "status", status) }
+
+// SetRepo sets the repo value, adding the key if it is missing.
+func SetRepo(path, repo string) error { return setScalar(path, "repo", repo) }
+
+func setScalar(path, name, value string) error {
 	return edit(path, func(lines []string, end int, top *yaml.Node) ([]string, error) {
-		k, v := field(top, "status")
+		k, v := field(top, name)
 		if k == nil {
-			return slices.Insert(lines, 1, "status: "+status), nil
+			return slices.Insert(lines, 1, name+": "+value), nil
 		}
 		if v.Kind != yaml.ScalarNode || v.Line != k.Line {
-			return nil, errors.New("status is not a one-line value")
+			return nil, errors.New(name + " is not a one-line value")
 		}
-		lines[k.Line] = lines[k.Line][:k.Column-1] + "status: " + status + suffix(v.LineComment)
+		lines[k.Line] = lines[k.Line][:k.Column-1] + name + ": " + value + suffix(v.LineComment)
 		return lines, nil
 	})
 }

@@ -178,11 +178,12 @@ type Model struct {
 	closing *closing        // non-nil while the close checklist is open
 	handing map[string]bool // pane labels with a handover waiting for its Log line
 
-	footer  string    // under the list, wrapped to its width: confirm prompt, result or error
-	confirm string    // status awaiting y/n for cur, "" when not confirming
-	form    *huh.Form // non-nil while a form is open
-	title   string    // the open form's heading
-	submit  func(m *Model) tea.Cmd
+	footer    string    // under the list, wrapped to its width: confirm prompt, result or error
+	confirm   string    // status awaiting y/n for cur, "" when not confirming
+	quitArmed bool      // q was pressed once while a handover waits; the next q quits
+	form      *huh.Form // non-nil while a form is open
+	title     string    // the open form's heading
+	submit    func(m *Model) tea.Cmd
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
@@ -505,8 +506,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.footer = ""
+		armed := m.quitArmed
+		m.quitArmed = false
 		it, sel := m.list.SelectedItem().(item)
 		switch {
+		case key.Matches(msg, m.list.KeyMap.Quit) && len(m.handing) > 0 && !armed:
+			m.quitArmed = true
+			m.footer = "a handover is waiting for its Log line; quitting drops it, the pane stays open · q again to quit"
+			return m, nil
 		case key.Matches(msg, keyNew):
 			cmd := m.newPlanForm(it.p.Project) // own statement: it mutates m before m is returned
 			return m, cmd
@@ -662,9 +669,11 @@ func slugErr(root, project, slug string) error {
 
 // withCheckout runs fn with p's checkout, first asking for the folder when the project has none.
 func (m *Model) withCheckout(p plan.Plan, fn next) tea.Cmd {
-	if co := m.cfg.Projects[p.Project]; co != "" {
+	co := m.cfg.Projects[p.Project]
+	if _, err := os.Stat(co); co != "" && err == nil {
 		return fn(m, co)
 	}
+	// a saved checkout that is gone (moved or deleted) is asked for again, like a missing one
 	home, _ := os.UserHomeDir()
 	var dir string
 	r := m.r

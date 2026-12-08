@@ -23,7 +23,7 @@ type Step struct {
 // No step forces: a dirty worktree or an unmerged branch fails and is reported.
 func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string, panes map[string]string, merged bool) ([]Step, error) {
 	var steps []Step
-	if p.Status != "done" {
+	if p.Status != "done" && p.Status != "dropped" { // a dropped plan only needs its worktree, branch and pane cleaned up
 		if !merged || len(p.PRs) == 0 {
 			return nil, fmt.Errorf("%s: not every PR is MERGED (or it has none), close needs them merged", p.Slug)
 		}
