@@ -43,7 +43,7 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 	if _, err := r.Output(ctx, "git", "-C", checkout, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		steps = append(steps, git("branch", "-d", branch))
 	}
-	if id, ok := panes[p.Slug]; ok {
+	if id, ok := panes[p.Label()]; ok {
 		steps = append(steps, Step{"rex block close " + id, func(ctx context.Context) error { return rex.Close(ctx, r, id) }})
 	}
 	return steps, nil
@@ -58,7 +58,7 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, p
 	if !exists(Worktree(checkout, p.Slug)) { // without one, Run would start a fresh implement, not a continue
 		return fmt.Errorf("handover: %s has no worktree to continue in", p.Slug)
 	}
-	id, err := pane(ctx, r, "handover", p.Slug)
+	id, err := pane(ctx, r, "handover", p.Label())
 	if err != nil {
 		return err
 	}

@@ -37,7 +37,7 @@ func exists(dir string) bool {
 // Preflight returns why p must not run, nil if it may. siblings are the plans of
 // p's project, done ones included; panes are Rex block ids by label.
 func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, panes map[string]string) error {
-	if _, ok := panes[p.Slug]; ok {
+	if _, ok := panes[p.Label()]; ok {
 		return fmt.Errorf("%s already has a pane, press a to focus it", p.Slug)
 	}
 	if p.Status != "ready" && !(p.Status == "active" && hasWT) {
@@ -61,7 +61,7 @@ func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, pan
 // Run builds the run or continue start, mirroring pgo: continue when the worktree exists.
 func Run(p plan.Plan, checkout string, bg bool, extra []string) Target {
 	wt := Worktree(checkout, p.Slug)
-	t := Target{Dir: checkout, Label: p.Slug, Bg: bg}
+	t := Target{Dir: checkout, Label: p.Label(), Bg: bg}
 	switch {
 	case exists(wt):
 		t.Dir = wt
@@ -95,7 +95,7 @@ func Check(ctx context.Context, r run.Runner, root string, p plan.Plan, checkout
 
 // Action builds a new-pane action's start: the plan's worktree if it has one, else the checkout.
 func Action(a config.Action, p plan.Plan, checkout string) Target {
-	t := Target{Dir: checkout, Label: p.Slug + ":" + a.Name}
+	t := Target{Dir: checkout, Label: p.Label() + ":" + a.Name}
 	if wt := Worktree(checkout, p.Slug); exists(wt) {
 		t.Dir = wt
 	}
@@ -115,17 +115,17 @@ func Prompt(a config.Action, p plan.Plan) string {
 	return strings.NewReplacer("{slug}", p.Slug, "{path}", p.Path).Replace(a.Prompt)
 }
 
-// Send runs an agent-pane action: the prompt goes into the pane labelled with the plan's slug.
+// Send runs an agent-pane action: the prompt goes into the plan's pane.
 func Send(ctx context.Context, r run.Runner, a config.Action, p plan.Plan) error {
-	id, err := pane(ctx, r, a.Name, p.Slug)
+	id, err := pane(ctx, r, a.Name, p.Label())
 	if err != nil {
 		return err
 	}
 	return rex.Send(ctx, r, id, Prompt(a, p))
 }
 
-// pane is the id of the Rex block labelled slug; what names the caller in errors.
-func pane(ctx context.Context, r run.Runner, what, slug string) (string, error) {
+// pane is the id of the Rex block labelled label; what names the caller in errors.
+func pane(ctx context.Context, r run.Runner, what, label string) (string, error) {
 	if !rex.Available() {
 		return "", errors.New(what + " needs Rex: it sends into the plan's pane")
 	}
@@ -133,9 +133,9 @@ func pane(ctx context.Context, r run.Runner, what, slug string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	id, ok := panes[slug]
+	id, ok := panes[label]
 	if !ok {
-		return "", fmt.Errorf("%s: no pane labelled %s", what, slug)
+		return "", fmt.Errorf("%s: no pane labelled %s", what, label)
 	}
 	return id, nil
 }

@@ -122,8 +122,8 @@ type stepMsg struct{ err error }
 
 // handMsg reports a finished handover; it is a doneMsg that also clears the in-flight mark.
 type handMsg struct {
-	slug string
-	done doneMsg
+	label string
+	done  doneMsg
 }
 
 // closing is the close checklist: steps[:next] ran, err is steps[next]'s failure.
@@ -176,7 +176,7 @@ type Model struct {
 	tailOn bool   // a tail loop is running for the open detail view
 
 	closing *closing        // non-nil while the close checklist is open
-	handing map[string]bool // slugs with a handover waiting for its Log line
+	handing map[string]bool // pane labels with a handover waiting for its Log line
 
 	footer  string    // under the list, wrapped to its width: confirm prompt, result or error
 	confirm string    // status awaiting y/n for cur, "" when not confirming
@@ -204,6 +204,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b")         // "h" is handover, "u" set draft
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
+	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
 	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, handing: map[string]bool{}, stamp: plan.Stamp(root)}
@@ -399,7 +400,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// refill, not replace: the list items share this map
 			clear(m.panes)
 			maps.Copy(m.panes, msg.panes)
-			if id, ok := m.panes[m.cur.Slug]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
+			if id, ok := m.panes[m.cur.Label()]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
 				return m, m.capture(m.tailG, id, 0)
 			}
@@ -443,7 +444,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case handMsg:
-		delete(m.handing, msg.slug)
+		delete(m.handing, msg.label)
 		return m.Update(msg.done)
 
 	case stepMsg:
@@ -521,9 +522,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 			return m, cmd
 		case sel && key.Matches(msg, keyFocus):
-			id, ok := m.panes[it.p.Slug]
+			id, ok := m.panes[it.p.Label()]
 			if !ok {
-				m.footer = "no pane labelled " + it.p.Slug
+				m.footer = "no pane labelled " + it.p.Label()
 				return m, nil
 			}
 			r := m.r
@@ -546,18 +547,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		case sel && key.Matches(msg, keyHand):
 			p, r := it.p, m.r
-			if m.handing[p.Slug] {
+			if m.handing[p.Label()] {
 				m.footer = "handover of " + p.Slug + " is already waiting for its Log line"
 				return m, nil
 			}
 			cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
-				m.handing[p.Slug] = true
+				m.handing[p.Label()] = true
 				return tea.Batch(
 					func() tea.Msg { return infoMsg{info: "handover: waiting for " + p.Slug + " to write its Log line"} },
 					func() tea.Msg {
 						ctx, cancel := context.WithTimeout(context.Background(), handoverWait)
 						defer cancel()
-						return handMsg{p.Slug, doneMsg{"handed " + p.Slug + " over to a fresh pane", launch.Handover(ctx, r, p, co, tailTick)}}
+						return handMsg{p.Label(), doneMsg{"handed " + p.Slug + " over to a fresh pane", launch.Handover(ctx, r, p, co, tailTick)}}
 					})
 			})
 			return m, cmd
@@ -579,7 +580,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			vp := viewport.New(viewport.WithWidth(m.list.Width()), viewport.WithHeight(m.list.Height()-1))
 			m.detail, m.cur, m.tail = &vp, it.p, ""
 			m.renderDetail()
-			if id, ok := m.panes[it.p.Slug]; ok {
+			if id, ok := m.panes[it.p.Label()]; ok {
 				m.tailOn = true
 				return m, m.capture(m.tailG, id, 0)
 			}
@@ -781,10 +782,17 @@ func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.closing = nil
 		m.gen++ // earlier steps may have changed the plan
 		return m, m.load()
-	case "enter", "y":
-		if c.busy || c.err != nil {
+	case "s": // skip the failed step, e.g. git branch -d on a squash-merged branch
+		if c.busy || c.err == nil {
 			return m, nil
 		}
+		c.err = nil
+		return m.Update(stepMsg{}) // counts as done: moves on, or finishes after the last step
+	case "enter", "y", "c":
+		if c.busy || (c.err != nil) != (msg.String() == "c") { // c retries a failed step, enter/y run the next one
+			return m, nil
+		}
+		c.err = nil
 		c.busy = true
 		step := c.steps[c.next]
 		return m, func() tea.Msg { return stepMsg{step.Run(context.Background())} }
@@ -816,7 +824,7 @@ func (m Model) viewClose() string {
 	case c.busy:
 		help = "running…"
 	case c.err != nil:
-		help = "stopped at the failed step, nothing after it ran · esc leave, c again to retry"
+		help = "stopped at the failed step, nothing after it ran · c retry · s skip it · esc leave"
 	}
 	return b.String() + "\n" + faint.Render(help)
 }

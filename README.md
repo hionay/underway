@@ -65,7 +65,7 @@ flowchart LR
 1. **Capture it.** Press `n`, pick the project, type a slug, a title and, if you like, the idea behind it, which goes under `## Why`. You get a draft in `~/plans/<project>/`.
 2. **Write it.** Press `w`. A new pane opens with `claude "/plan-write <slug>"`, and Claude asks you what it needs before filling in Why, Decisions and the PR split. Press `e` whenever you want the file in `$EDITOR`.
 3. **Approve it.** Press `r` to set it `ready`. Only you do this: agents never mark a plan ready, done or dropped.
-4. **Run it.** Press `g`. plandeck checks the plan first (it must be ready, nothing in `blocked_by` can still be open, and the checkout's `origin` must match `repo`), asks for extra Claude args such as `--model sonnet`, then opens a pane labelled with the slug running `claude "implement <plan>" -w <slug>`. `G` runs the same thing in the background instead.
+4. **Run it.** Press `g`. plandeck checks the plan first (it must be ready, nothing in `blocked_by` can still be open, and the checkout's `origin` must match `repo`), asks for extra Claude args such as `--model sonnet`, then opens a pane labelled `<project>/<slug>` running `claude "implement <plan>" -w <slug>`. `G` runs the same thing in the background instead.
 5. **Watch it.** The row shows `▶ pane` while the agent runs, and each PR's state fills in as GitHub answers. Press `enter` for the detail view: the plan's Why and Decisions, its PRs, the last Log lines, and a live tail of the agent's pane. Press `a` to jump into the pane and talk to it.
 6. **Shepherd the PR.** Press `s` to send `/steward` into the agent's pane, so the session that opened the PR watches CI and review comments until it merges. Press `v` for a separate `code-reviewer` pass in a fresh pane.
 7. **Hand over when context runs long.** Press `h`. The agent is asked to write one Log line with what's done and what's left, then stop. When that line appears, plandeck closes the pane and starts a fresh one that continues from it.
@@ -168,7 +168,7 @@ plandeck new <slug> [title...]   # create a draft for the current repo, print it
 
 ## Good to know
 
-- **Squash merges:** `git branch -d` refuses a squash-merged branch, so the close checklist stops at that step with the pane still open. Delete that branch yourself.
+- **Squash merges:** `git branch -d` refuses a squash-merged branch, so the close checklist stops at that step. Press `s` to skip it and go on to the pane close, then delete that branch yourself.
 - **Ignored files:** removing a worktree also deletes its gitignored files, such as a local `.env`.
 - **Handover timing:** the pane closes on the first change to the plan's Log. Avoid editing that plan by hand while a handover is waiting.
 - **Plan edits aren't committed:** if `~/plans` is a git repo, commit it yourself.
