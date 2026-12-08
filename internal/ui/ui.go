@@ -201,7 +201,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 		return ks
 	}
 	l.KeyMap.NextPage.SetKeys("right", "l", "pgdown", "f") // "d" is set done
-	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b", "u")    // "h" is handover
+	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b")         // "h" is handover, "u" set draft
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
 	root := cfg.Root()
