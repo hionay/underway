@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/list"
+	"charm.land/lipgloss/v2"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
@@ -239,5 +240,45 @@ func TestListFlow(t *testing.T) {
 		if !strings.HasPrefix(c, "gh ") {
 			t.Errorf("unexpected call %q", c)
 		}
+	}
+}
+
+// TestSlugErr: a slug already taken in the project is rejected in the form, so typed input is kept.
+func TestSlugErr(t *testing.T) {
+	root, _ := setup(t)
+	for _, c := range []struct {
+		project, slug string
+		ok            bool
+	}{
+		{"alpha", "active", false},
+		{" alpha ", "active", false},
+		{"alpha", "fresh", true},
+		{"beta", "active", true},
+		{"alpha", "Bad_Slug", false},
+	} {
+		if err := slugErr(root, c.project, c.slug); (err == nil) != c.ok {
+			t.Errorf("slugErr(%q, %q) = %v", c.project, c.slug, err)
+		}
+	}
+}
+
+// TestFooterWraps: a footer wider than the window wraps in full and the view keeps the window's height.
+func TestFooterWraps(t *testing.T) {
+	_, cfg := setup(t)
+	tm, _ := New(cfg, &run.Fake{}).Update(tea.WindowSizeMsg{Width: 30, Height: 12})
+	m := tm.(Model)
+	m.footer = "error: /a/very/long/path/to/some/plan/that/does/not/fit.md exists"
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) > 12 {
+		t.Errorf("view is %d lines, window is 12", len(lines))
+	}
+	for _, l := range lines {
+		if w := lipgloss.Width(l); w > 30 {
+			t.Errorf("line is %d wide, window is 30: %q", w, l)
+		}
+	}
+	got := strings.ReplaceAll(strings.Join(lines, ""), " ", "")
+	if !strings.Contains(got, strings.ReplaceAll(m.footer, " ", "")) {
+		t.Errorf("footer cut off:\n%s", strings.Join(lines, "\n"))
 	}
 }
