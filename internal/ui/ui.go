@@ -390,9 +390,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case blocksMsg:
 		if msg.gen == m.gen {
-			for k, v := range msg.panes { // fill, not replace: the list items share this map
-				m.panes[k] = v
-			}
+			// fill, not replace: the list items share this map
+			maps.Copy(m.panes, msg.panes)
 			if id, ok := m.panes[m.cur.Slug]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
 				return m, m.capture(m.tailG, id, 0)

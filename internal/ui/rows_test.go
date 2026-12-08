@@ -110,7 +110,7 @@ func TestRowFits(t *testing.T) {
 		l := list.New([]list.Item{item{p: p, states: states}}, d, w, 10)
 		var b bytes.Buffer
 		d.Render(&b, l, 0, l.Items()[0])
-		for _, s := range strings.Split(b.String(), "\n") {
+		for s := range strings.SplitSeq(b.String(), "\n") {
 			if ansi.StringWidth(s) > w {
 				t.Errorf("width %d: line %q too wide", w, ansi.Strip(s))
 			}
