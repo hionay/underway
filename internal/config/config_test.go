@@ -43,16 +43,16 @@ where = "new-pane"
 prompt = "/plan-write {slug} quickly"
 
 [[actions]]
-key = "s"
-name = "steward"
+key = "t"
+name = "test"
 where = "agent-pane"
-prompt = "/steward"
+prompt = "run the tests"
 `), 0o644)
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Actions) != 2 || c.Actions[0].Prompt != "/plan-write {slug} quickly" || c.Actions[1].Key != "s" {
+	if len(c.Actions) != len(Defaults)+1 || c.Actions[0].Prompt != "/plan-write {slug} quickly" || c.Actions[len(Defaults)].Key != "t" {
 		t.Errorf("actions: %+v", c.Actions)
 	}
 	t.Setenv("PLANS_DIR", "")
