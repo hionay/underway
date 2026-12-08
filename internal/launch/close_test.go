@@ -168,6 +168,17 @@ func TestClose(t *testing.T) {
 		if q, _ := plan.Load(root, p.Path); q.Repo != "o/r" {
 			t.Errorf("repo %q", q.Repo)
 		}
+		draft, err := plan.Create(root, "proj", "d", "D", "", "", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, _ := plan.Load(root, draft)
+		if err := Check(ctx, &gitRex{}, root, d, co); err == nil {
+			t.Fatal("draft passed preflight")
+		}
+		if q, _ := plan.Load(root, draft); q.Repo != "" {
+			t.Errorf("draft that failed preflight got repo %q", q.Repo)
+		}
 	})
 
 	t.Run("already done, nothing left", func(t *testing.T) {
