@@ -59,3 +59,9 @@ func Capture(ctx context.Context, r run.Runner, id string) (string, error) {
 	out, err := r.Output(ctx, "rex", "block", "capture", "-b", id, "--trim")
 	return string(out), err
 }
+
+// Close closes block id.
+func Close(ctx context.Context, r run.Runner, id string) error {
+	_, err := r.Output(ctx, "rex", "block", "close", id)
+	return err
+}

@@ -32,10 +32,13 @@ const (
 // Defaults are the built-in actions; a config entry with the same key replaces one.
 var Defaults = []Action{
 	{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {slug}", Effort: "high"},
+	{Key: "s", Name: "steward", Where: AgentPane, Prompt: "/steward"}, // must run in the session that opened the PR
+	{Key: "v", Name: "review", Where: NewPane, Prompt: "Review this branch against main for {path}: run one code-reviewer pass and report the findings. Do not fix anything."},
+	{Key: "m", Name: "retro", Where: NewPane, Prompt: "/plan-retro"},
 }
 
 // reserved are list and app keys an action may not take.
-const reserved = "jklfq/?nerdxgGaRAc"
+const reserved = "jklfq/?nerdxgGaRAch"
 
 type Config struct {
 	PlansDir string            `toml:"plans_dir"`
@@ -50,7 +53,7 @@ const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
 # Project name = main checkout. The app fills this in the first time you launch for a project.
 [projects]
 
-# Prompt actions. An entry with a built-in key (w) replaces it.
+# Prompt actions. An entry with a built-in key (w s v m) replaces it.
 # where = "new-pane" starts claude in the plan's worktree, else its checkout;
 # where = "agent-pane" sends the prompt into the plan's running pane.
 # {slug} and {path} in prompt are replaced.

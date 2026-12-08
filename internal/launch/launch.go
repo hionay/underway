@@ -117,18 +117,27 @@ func Prompt(a config.Action, p plan.Plan) string {
 
 // Send runs an agent-pane action: the prompt goes into the pane labelled with the plan's slug.
 func Send(ctx context.Context, r run.Runner, a config.Action, p plan.Plan) error {
-	if !rex.Available() {
-		return errors.New(a.Name + " needs Rex: it sends into the plan's pane")
-	}
-	panes, err := rex.Blocks(ctx, r)
+	id, err := pane(ctx, r, a.Name, p.Slug)
 	if err != nil {
 		return err
 	}
-	id, ok := panes[p.Slug]
-	if !ok {
-		return fmt.Errorf("%s: no pane labelled %s", a.Name, p.Slug)
-	}
 	return rex.Send(ctx, r, id, Prompt(a, p))
+}
+
+// pane is the id of the Rex block labelled slug; what names the caller in errors.
+func pane(ctx context.Context, r run.Runner, what, slug string) (string, error) {
+	if !rex.Available() {
+		return "", errors.New(what + " needs Rex: it sends into the plan's pane")
+	}
+	panes, err := rex.Blocks(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	id, ok := panes[slug]
+	if !ok {
+		return "", fmt.Errorf("%s: no pane labelled %s", what, slug)
+	}
+	return id, nil
 }
 
 // Start runs t in Rex: a new labelled pane, or detached for Bg (returning claude's output).

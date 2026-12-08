@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,8 @@ const (
 	logTail  = 10
 	paneTail = 20
 	tailTick = 3 * time.Second
+	// handoverWait bounds the wait for the agent's Log line; after it the pane is left open.
+	handoverWait = 15 * time.Minute
 )
 
 var (
@@ -48,6 +51,8 @@ var (
 	keyRun     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "run in a pane"))
 	keyBg      = key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "run in background"))
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
+	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close ritual"))
+	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 
 	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped"}
 
@@ -94,6 +99,30 @@ type argsMsg struct {
 }
 
 type startMsg struct{ t launch.Target }
+
+// stepsMsg opens the close checklist.
+type stepsMsg struct {
+	p     plan.Plan
+	steps []launch.Step
+}
+
+// stepMsg reports one finished close step.
+type stepMsg struct{ err error }
+
+// handMsg reports a finished handover; it is a doneMsg that also clears the in-flight mark.
+type handMsg struct {
+	slug string
+	done doneMsg
+}
+
+// closing is the close checklist: steps[:next] ran, err is steps[next]'s failure.
+type closing struct {
+	p     plan.Plan
+	steps []launch.Step
+	next  int
+	err   error
+	busy  bool
+}
 
 type tailMsg struct {
 	gen    int
@@ -149,6 +178,9 @@ type Model struct {
 	tailG  int    // bumped when the detail view closes so a running tail loop stops
 	tailOn bool   // a tail loop is running for the open detail view
 
+	closing *closing        // non-nil while the close checklist is open
+	handing map[string]bool // slugs with a handover waiting for its Log line
+
 	footer  string    // one line under the list: confirm prompt, result or error
 	confirm string    // status awaiting y/n for cur, "" when not confirming
 	form    *huh.Form // non-nil while a form is open
@@ -160,18 +192,22 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
 	l.Title = "plandeck"
 	l.SetStatusBarItemName("plan", "plans")
+	if time.Now().Day() == 1 {
+		l.Title += " · monthly retro due, press m"
+	}
 	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh} }
 	l.AdditionalFullHelpKeys = func() []key.Binding {
-		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyRun, keyBg, keyFocus}
+		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyRun, keyBg, keyFocus, keyClose, keyHand}
 		for _, a := range cfg.Actions {
 			ks = append(ks, key.NewBinding(key.WithKeys(a.Key), key.WithHelp(a.Key, a.Name)))
 		}
 		return ks
 	}
 	l.KeyMap.NextPage.SetKeys("right", "l", "pgdown", "f") // "d" is set done
+	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b", "u")    // "h" is handover
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
-	return Model{root: cfg.Root(), cfg: cfg, r: r, list: l, states: map[string]string{}, panes: map[string]string{}}
+	return Model{root: cfg.Root(), cfg: cfg, r: r, list: l, states: map[string]string{}, panes: map[string]string{}, handing: map[string]bool{}}
 }
 
 func (m Model) Init() tea.Cmd { return tea.Batch(m.load(), tea.RequestBackgroundColor) }
@@ -313,6 +349,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.Dir = t.Dir
 		return m, tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"claude exited (" + t.Label + ")", err} })
 
+	case stepsMsg:
+		if len(msg.steps) == 0 {
+			m.footer = msg.p.Slug + ": nothing left to close"
+			return m, nil
+		}
+		m.closing = &closing{p: msg.p, steps: msg.steps}
+		return m, nil
+
+	case handMsg:
+		delete(m.handing, msg.slug)
+		return m.Update(msg.done)
+
+	case stepMsg:
+		c := m.closing
+		c.busy = false
+		if c.err = msg.err; c.err == nil {
+			c.next++
+		}
+		if c.next == len(c.steps) {
+			m.closing = nil
+			m.footer = "closed " + c.p.Slug
+			m.gen++
+			return m, m.load()
+		}
+		return m, nil
+
 	case tailMsg:
 		if msg.gen != m.tailG || m.detail == nil {
 			return m, nil
@@ -335,6 +397,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if m.form != nil {
 			return m.updateForm(msg)
+		}
+		if m.closing != nil {
+			return m.updateClose(msg)
 		}
 		if m.detail != nil {
 			return m.updateDetail(msg)
@@ -377,6 +442,39 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			r := m.r
 			return m, func() tea.Msg { return infoMsg{err: rex.Focus(context.Background(), r, id)} }
+		case sel && key.Matches(msg, keyClose):
+			p, r, merged := it.p, m.r, true
+			for _, pr := range p.PRs {
+				merged = merged && m.states[ghpr.Key(p.Repo, pr)] == "MERGED"
+			}
+			cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
+				panes := maps.Clone(m.panes) // the Cmd runs off the Update goroutine
+				return func() tea.Msg {
+					steps, err := launch.CloseSteps(context.Background(), r, p, co, panes, merged)
+					if err != nil {
+						return infoMsg{err: err}
+					}
+					return stepsMsg{p, steps}
+				}
+			})
+			return m, cmd
+		case sel && key.Matches(msg, keyHand):
+			p, r := it.p, m.r
+			if m.handing[p.Slug] {
+				m.footer = "handover of " + p.Slug + " is already waiting for its Log line"
+				return m, nil
+			}
+			cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
+				m.handing[p.Slug] = true
+				return tea.Batch(
+					func() tea.Msg { return infoMsg{info: "handover: waiting for " + p.Slug + " to write its Log line"} },
+					func() tea.Msg {
+						ctx, cancel := context.WithTimeout(context.Background(), handoverWait)
+						defer cancel()
+						return handMsg{p.Slug, doneMsg{"handed " + p.Slug + " over to a fresh pane", launch.Handover(ctx, r, p, co, tailTick)}}
+					})
+			})
+			return m, cmd
 		case sel && key.Matches(msg, keyEdit):
 			return m, editor(it.p.Path)
 		case sel && key.Matches(msg, keyReady, keyDone, keyDrop):
@@ -573,6 +671,59 @@ func editor(path string) tea.Cmd {
 	return tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"edited " + filepath.Base(path), err} })
 }
 
+// updateClose runs the checklist one confirmed step at a time and stops at the first failure.
+func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	c := m.closing
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc", "q":
+		if c.busy {
+			return m, nil
+		}
+		m.closing = nil
+		m.gen++ // earlier steps may have changed the plan
+		return m, m.load()
+	case "enter", "y":
+		if c.busy || c.err != nil {
+			return m, nil
+		}
+		c.busy = true
+		step := c.steps[c.next]
+		return m, func() tea.Msg { return stepMsg{step.Run(context.Background())} }
+	}
+	return m, nil
+}
+
+func (m Model) viewClose() string {
+	c := m.closing
+	var b strings.Builder
+	b.WriteString(bold.Render("Close "+c.p.Rel) + "\n\n")
+	for i, st := range c.steps {
+		mark := "  "
+		switch {
+		case i < c.next:
+			mark = "✓ "
+		case i == c.next && c.err != nil:
+			mark = "✗ "
+		case i == c.next:
+			mark = "> "
+		}
+		b.WriteString(mark + st.Cmd + "\n")
+		if i == c.next && c.err != nil {
+			b.WriteString("    " + c.err.Error() + "\n")
+		}
+	}
+	help := "enter run the > step · esc leave"
+	switch {
+	case c.busy:
+		help = "running…"
+	case c.err != nil:
+		help = "stopped at the failed step, nothing after it ran · esc leave, c again to retry"
+	}
+	return b.String() + "\n" + faint.Render(help)
+}
+
 func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case msg.String() == "ctrl+c":
@@ -628,6 +779,8 @@ func (m Model) View() tea.View {
 	var s string
 	if m.detail != nil {
 		s = m.detail.View() + "\n" + faint.Render("esc back · j/k scroll · ctrl+c quit")
+	} else if m.closing != nil {
+		s = m.viewClose()
 	} else if m.form != nil {
 		s = bold.Render(m.title) + "\n\n" + m.form.View()
 	} else {

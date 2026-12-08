@@ -1,0 +1,200 @@
+package launch
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/plandeck/internal/run"
+)
+
+// gitRex runs git for real and only records rex calls.
+type gitRex struct {
+	run.Exec
+	rex []string
+}
+
+func (g *gitRex) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if name == "rex" {
+		g.rex = append(g.rex, strings.Join(args, " "))
+		return nil, nil
+	}
+	return g.Exec.Output(ctx, name, args...)
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// scratch makes a checkout with a worktree for slug s on branch worktree-s, and an active plan for it.
+func scratch(t *testing.T) (co string, p plan.Plan) {
+	for k, v := range map[string]string{"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
+		t.Setenv(k, v)
+	}
+	co = t.TempDir()
+	git(t, co, "init", "-q", "-b", "main")
+	git(t, co, "commit", "-q", "--allow-empty", "-m", "init")
+	git(t, co, "worktree", "add", "-q", "-b", "worktree-s", filepath.Join(".claude", "worktrees", "s"))
+
+	root := t.TempDir()
+	path := filepath.Join(root, "proj", "s.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("---\nstatus: active\nprs: [1]\n---\n# S\n\n## Log\n- 2026-12-01 start\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := plan.Load(root, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return co, p
+}
+
+// closeAll runs steps until the first failure, as the checklist does; it returns the failed index or -1.
+func closeAll(t *testing.T, steps []Step) int {
+	for i, s := range steps {
+		if err := s.Run(context.Background()); err != nil {
+			t.Logf("step %d (%s): %v", i, s.Cmd, err)
+			return i
+		}
+	}
+	return -1
+}
+
+func branchExists(co string) bool {
+	return exec.Command("git", "-C", co, "rev-parse", "--verify", "--quiet", "refs/heads/worktree-s").Run() == nil
+}
+
+func TestClose(t *testing.T) {
+	panes := map[string]string{"s": "block:9"}
+	ctx := context.Background()
+
+	t.Run("merged", func(t *testing.T) {
+		co, p := scratch(t)
+		r := &gitRex{}
+		steps, err := CloseSteps(ctx, r, p, co, panes, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cmds []string
+		for _, s := range steps {
+			cmds = append(cmds, s.Cmd)
+		}
+		want := []string{"set status: done in proj/s.md", "git -C " + co + " worktree remove .claude/worktrees/s", "git -C " + co + " branch -d worktree-s", "rex block close block:9"}
+		if !slices.Equal(cmds, want) {
+			t.Fatalf("steps\n%q\nwant\n%q", cmds, want)
+		}
+		if i := closeAll(t, steps); i != -1 {
+			t.Fatalf("failed at step %d", i)
+		}
+		if q, _ := plan.Load(filepath.Dir(p.Path), p.Path); q.Status != "done" {
+			t.Errorf("status %s", q.Status)
+		}
+		if exists(Worktree(co, "s")) || branchExists(co) || !slices.Equal(r.rex, []string{"block close block:9"}) {
+			t.Errorf("left behind: worktree %v branch %v rex %q", exists(Worktree(co, "s")), branchExists(co), r.rex)
+		}
+	})
+
+	t.Run("dirty worktree stops at step 2", func(t *testing.T) {
+		co, p := scratch(t)
+		if err := os.WriteFile(filepath.Join(Worktree(co, "s"), "wip.txt"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := &gitRex{}
+		steps, _ := CloseSteps(ctx, r, p, co, panes, true)
+		if i := closeAll(t, steps); i != 1 {
+			t.Fatalf("failed at %d, want 1", i)
+		}
+		if !exists(Worktree(co, "s")) || !branchExists(co) || len(r.rex) != 0 {
+			t.Errorf("touched after failure: branch %v rex %q", branchExists(co), r.rex)
+		}
+	})
+
+	t.Run("unmerged branch stops at step 3", func(t *testing.T) {
+		co, p := scratch(t)
+		git(t, Worktree(co, "s"), "commit", "-q", "--allow-empty", "-m", "work")
+		r := &gitRex{}
+		steps, _ := CloseSteps(ctx, r, p, co, panes, true)
+		if i := closeAll(t, steps); i != 2 {
+			t.Fatalf("failed at %d, want 2", i)
+		}
+		if !branchExists(co) || len(r.rex) != 0 {
+			t.Errorf("touched after failure: branch %v rex %q", branchExists(co), r.rex)
+		}
+	})
+
+	t.Run("unmerged PRs refused", func(t *testing.T) {
+		co, p := scratch(t)
+		if _, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false); err == nil || !strings.Contains(err.Error(), "MERGED") {
+			t.Errorf("got %v", err)
+		}
+	})
+
+	t.Run("already done, nothing left", func(t *testing.T) {
+		co, p := scratch(t)
+		git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "s"))
+		git(t, co, "branch", "-d", "worktree-s")
+		p.Status = "done"
+		if steps, err := CloseSteps(ctx, &gitRex{}, p, co, nil, false); err != nil || len(steps) != 0 {
+			t.Errorf("got %d steps, %v", len(steps), err)
+		}
+	})
+}
+
+func TestHandover(t *testing.T) {
+	t.Setenv("REX_BLOCK", "block:me")
+	co, p := scratch(t)
+	wt := Worktree(co, "s")
+	agent := func(write bool) *run.Fake {
+		return &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+			switch {
+			case name == "rex" && args[1] == "ls":
+				return []byte(`{"blocks":[{"block_id":"block:9","label":"s"}]}`), nil
+			case name == "rex" && args[1] == "send" && write:
+				return nil, plan.AppendLog(p.Path, time.Now(), "done X, left Y")
+			}
+			return nil, nil
+		}}
+	}
+
+	r := agent(true)
+	if err := Handover(context.Background(), r, p, co, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"rex block ls --json",
+		"rex block send -b block:9 --submit -- Handover: add one line to the ## Log of " + p.Path + " with what is done and what is left, then stop. A fresh session continues from that line.",
+		"rex block close block:9",
+		"rex split --cwd " + wt + " --label s --keep-open --json -- claude continue " + p.Path + " from its last Log line",
+	}
+	if got := r.Calls(); !slices.Equal(got, want) {
+		t.Errorf("calls\n%q\nwant\n%q", got, want)
+	}
+
+	r = agent(false)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := Handover(ctx, r, p, co, time.Millisecond); err == nil || !strings.Contains(err.Error(), "pane left open") {
+		t.Errorf("timeout: got %v", err)
+	}
+	if n := len(r.Calls()); n != 2 {
+		t.Errorf("acted after timeout: %q", r.Calls())
+	}
+
+	git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "s"))
+	r = agent(true)
+	if err := Handover(context.Background(), r, p, co, time.Millisecond); err == nil || len(r.Calls()) != 0 {
+		t.Errorf("no worktree: got %v, calls %q", err, r.Calls())
+	}
+}
