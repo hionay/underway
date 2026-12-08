@@ -60,9 +60,6 @@ var (
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 
 	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped", "u": "draft"}
-
-	bold  = lipgloss.NewStyle().Bold(true)
-	faint = lipgloss.NewStyle().Faint(true)
 )
 
 type plansMsg struct {
@@ -160,6 +157,7 @@ type Model struct {
 	cfg    *config.Config
 	r      run.Runner
 	list   list.Model
+	pal    *palette    // nil until the terminal reports its background
 	plans  []plan.Plan // the last loaded list, unsorted
 	status map[string]string
 	states map[string]ghpr.PR
@@ -187,7 +185,7 @@ type Model struct {
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
-	l := list.New(nil, newDelegate(true), 0, 0)
+	l := list.New(nil, newDelegate(dragon, true), 0, 0)
 	l.Title = "plandeck"
 	l.SetStatusBarItemName("plan", "plans")
 	if time.Now().Day() == 1 {
@@ -323,9 +321,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.BackgroundColorMsg:
-		dark := msg.IsDark()
-		m.list.Styles = list.DefaultStyles(dark)
-		m.list.SetDelegate(newDelegate(dark))
+		dark, p := msg.IsDark(), lotus
+		if dark {
+			p = dragon
+		}
+		m.pal = &p
+		setTheme(p)
+		m.list.Styles = p.listStyles(dark)
+		m.list.Help.Styles = p.help()
+		m.list.SetDelegate(newDelegate(p, dark))
 		return m, nil
 
 	case plansMsg:
@@ -618,6 +622,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) openForm(title string, submit func(m *Model) tea.Cmd, fields ...huh.Field) tea.Cmd {
 	m.title, m.submit = title, submit
 	m.form = huh.NewForm(huh.NewGroup(fields...)).WithShowHelp(true)
+	if m.pal != nil {
+		m.form = m.form.WithTheme(huh.ThemeFunc(m.pal.form))
+	}
 	return m.form.Init()
 }
 
@@ -908,5 +915,8 @@ func (m Model) View() tea.View {
 	}
 	v := tea.NewView(s)
 	v.AltScreen = true
+	if m.pal != nil { // only once detected: painting first would answer our own background query
+		v.BackgroundColor, v.ForegroundColor = m.pal.bg, m.pal.fg
+	}
 	return v
 }
