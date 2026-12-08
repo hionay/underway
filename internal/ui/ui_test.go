@@ -61,7 +61,7 @@ func TestFilterKeepsOrder(t *testing.T) {
 		teatest.WaitFor(t, tm.Output(), func(b []byte) bool { return bytes.Contains(b, []byte(s)) },
 			teatest.WithDuration(3*time.Second))
 	}
-	wait("alpha/active.md")
+	wait("alpha/active")
 	tm.Type("/alpha")
 	wait("ci failed")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -123,7 +123,7 @@ func TestLiveReload(t *testing.T) {
 		teatest.WaitFor(t, tm.Output(), func(b []byte) bool { return bytes.Contains(b, []byte(s)) },
 			teatest.WithDuration(d))
 	}
-	wait("#1:OPEN", 3*time.Second)
+	wait("●", 3*time.Second)
 	calls := len(r.Calls())
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnd}) // alpha/active.md is the oldest plan, so last
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -220,7 +220,7 @@ func TestListFlow(t *testing.T) {
 		teatest.WaitFor(t, tm.Output(), func(b []byte) bool { return bytes.Contains(b, []byte(s)) },
 			teatest.WithDuration(3*time.Second))
 	}
-	wait("#1:OPEN")
+	wait("●")
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnd}) // alpha/active.md is the oldest plan, so last
 	tm.Type("c")
 	wait("not every PR is MERGED")

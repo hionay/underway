@@ -9,17 +9,17 @@ You don't type shell commands or slash commands. The only typing left is talking
 ```
   plandeck
 
-  Checkout retries
-  active   2026-12-02 web/checkout-retries.md #39:OPEN ✗ci  → ci failed
+  Checkout retries                                  ci failed
+  active   web/checkout-retries  Dec 2  #39 ● ✗ci
 
-  Billing export to CSV
-  ready    2026-11-20 api/billing-export.md  → run
+  Billing export to CSV                                   run
+  ready    api/billing-export  Nov 20
 
   Onboarding checklist
-  draft    2026-12-08 web/onboarding.md
+  draft    web/onboarding  Dec 8
 
   Faster search index
-  active   2026-12-05 api/search-index.md #41:MERGED #44:OPEN …ci approved ▶ pane
+  active   api/search-index  Dec 5  #41 ✓  #44 ● …ci approved  ▶ pane
 
   4 plans · enter detail · R refresh · ? more
 ```
@@ -45,7 +45,7 @@ blocked_by: []         # slugs of plans that must be done first
 
 There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change shows up within a few seconds, open detail view included. Open PRs are checked again every minute, and `R` refetches everything.
 
-Plans that need you come first, newest first after that, and the `→` tag at the end of the row says why: `fix front matter`, `close` (every PR merged), `ci failed`, `changes requested`, or `run` (ready and not blocked). Drafts never get a tag. Next to each PR, `✗ci` means failed checks, `…ci` running checks, and `changes` or `approved` the review decision. A PR written as `owner/repo#n` is looked up in that repo. While you type a filter the order stays put.
+Plans that need you come first, newest first after that, and the tag at the right of the title says why: `fix front matter`, `close` (every PR merged), `ci failed`, `changes requested`, or `run` (ready and not blocked). Drafts never get a tag. Each PR shows `●` open, `✓` merged or `✕` closed; on open PRs `✗ci` means failed checks, `…ci` running checks, and `changes` or `approved` the review decision. The owner is left out when it's the plan repo's owner. A PR written as `owner/repo#n` is looked up in that repo. While you type a filter the order stays put.
 
 A plan moves through these steps, and every arrow is a key in the app:
 

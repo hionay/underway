@@ -2,8 +2,14 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/list"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/plandeck/internal/ghpr"
 	"github.com/hionay/plandeck/internal/plan"
@@ -90,4 +96,132 @@ func prLine(p plan.Plan, states map[string]ghpr.PR) string {
 		}
 	}
 	return b.String()
+}
+
+var (
+	green   = lipgloss.NewStyle().Foreground(lipgloss.Green)
+	red     = lipgloss.NewStyle().Foreground(lipgloss.Red)
+	yellow  = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+	cyan    = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
+	magenta = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
+
+	needStyle = map[string]lipgloss.Style{
+		"fix front matter": red, "ci failed": red, "changes requested": yellow, "close": green, "run": green,
+	}
+	statusStyle = map[string]lipgloss.Style{"active": green, "ready": cyan, plan.Invalid: red}
+	stateMark   = map[string]string{"OPEN": green.Render("●"), "MERGED": magenta.Render("✓"), "CLOSED": red.Render("✕")}
+)
+
+// prMarks is the PRs' part of a list row: a short ref and a colored state mark, plus CI and
+// review for open PRs. The owner is dropped when it is the plan repo's owner.
+func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
+	owner, _, _ := strings.Cut(p.Repo, "/")
+	if p.Repo == "" { // no single repo: drop the owner only when every PR shares it
+		for i, pr := range p.PRs {
+			o, _, ok := strings.Cut(pr, "/")
+			if !ok || (i > 0 && o != owner) {
+				owner = ""
+				break
+			}
+			owner = o
+		}
+	}
+	var out []string
+	for _, pr := range p.PRs {
+		x, ok := states[ghpr.Key(p.Repo, pr)]
+		if !ok {
+			x.State = pending
+		}
+		ref := "#" + pr
+		if strings.Contains(pr, "#") {
+			ref = strings.TrimPrefix(pr, owner+"/")
+		}
+		mark, ok := stateMark[x.State]
+		if !ok {
+			mark = faint.Render(x.State)
+		}
+		s := ref + " " + mark
+		if x.State == "OPEN" {
+			switch x.Checks {
+			case "fail":
+				s += red.Render(" ✗ci")
+			case "pending":
+				s += faint.Render(" …ci")
+			}
+			switch x.Review {
+			case "CHANGES_REQUESTED":
+				s += yellow.Render(" changes")
+			case "APPROVED":
+				s += green.Render(" approved")
+			}
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, "  ")
+}
+
+// delegate draws a plan as two lines: the title with why it needs you on the right, then
+// status, path, date and PRs. Its embedded default delegate supplies size, spacing and styles.
+type delegate struct{ list.DefaultDelegate }
+
+func newDelegate(dark bool) delegate {
+	d := list.NewDefaultDelegate()
+	d.Styles = list.NewDefaultItemStyles(dark)
+	return delegate{d}
+}
+
+func (d delegate) Render(w io.Writer, m list.Model, index int, li list.Item) {
+	i, ok := li.(item)
+	if !ok || m.Width() <= 0 {
+		return
+	}
+	s := d.Styles
+	box, title := s.NormalTitle, s.NormalTitle.UnsetPadding()
+	if index == m.Index() && m.FilterState() != list.Filtering {
+		box, title = s.SelectedTitle, s.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
+	}
+	box = box.UnsetForeground()
+	width := m.Width() - box.GetHorizontalFrameSize()
+
+	tag := need(i.p, i.states, i.status)
+	tagW := 0
+	if ansi.StringWidth(tag)+3 > width { // too narrow for a tag and a title letter
+		tag = ""
+	}
+	if tag != "" {
+		tagW = ansi.StringWidth(tag) + 2
+	}
+	head := ansi.Truncate(i.p.Title, width-tagW, "…")
+	if f := m.FilterState(); f == list.Filtering || f == list.FilterApplied {
+		head = lipgloss.StyleRunes(head, m.MatchesForItem(index), title.Inherit(s.FilterMatch), title)
+	} else {
+		head = title.Render(head)
+	}
+	if tag != "" {
+		head += strings.Repeat(" ", max(2, width-ansi.StringWidth(head)-ansi.StringWidth(tag))) + needStyle[tag].Bold(true).Render(tag)
+	}
+
+	st, ok := statusStyle[i.p.Status]
+	if !ok {
+		st = faint
+	}
+	meta := []string{st.Render(fmt.Sprintf("%-7s", i.p.Status)), strings.TrimSuffix(i.p.Rel, ".md")}
+	if c := i.p.Created; !c.IsZero() {
+		layout := "Jan 2"
+		if c.Year() != time.Now().Year() {
+			layout = "Jan 2 2006"
+		}
+		meta = append(meta, faint.Render(c.Format(layout)))
+	}
+	if prs := prMarks(i.p, i.states); prs != "" {
+		meta = append(meta, prs)
+	}
+	if _, ok := i.panes[i.p.Slug]; ok {
+		meta = append(meta, cyan.Render("▶ pane"))
+	}
+	body := head + "\n" + ansi.Truncate(strings.Join(meta, "  "), width, "…")
+	if m.FilterState() == list.Filtering && m.FilterValue() == "" {
+		body = s.DimmedTitle.UnsetPadding().Render(ansi.Strip(body))
+	}
+	fmt.Fprint(w, box.Render(body))
 }

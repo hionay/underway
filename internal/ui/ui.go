@@ -151,22 +151,8 @@ type item struct {
 	status map[string]string // every loaded plan's status by project/slug
 }
 
-func (i item) Title() string { return i.p.Title }
-func (i item) Description() string {
-	date := ""
-	if !i.p.Created.IsZero() {
-		date = i.p.Created.Format(time.DateOnly)
-	}
-	s := fmt.Sprintf("%-8s %-10s %s%s", i.p.Status, date, i.p.Rel, prLine(i.p, i.states))
-	if _, ok := i.panes[i.p.Slug]; ok {
-		s += " ▶ pane"
-	}
-	if n := need(i.p, i.states, i.status); n != "" {
-		s += "  → " + n
-	}
-	return s
-}
-func (i item) FilterValue() string { return i.p.Rel + " " + i.p.Title + " " + i.p.Status }
+// FilterValue starts with the title: the row highlights matches by rune index into it.
+func (i item) FilterValue() string { return i.p.Title + " " + i.p.Rel + " " + i.p.Status }
 
 type Model struct {
 	root   string
@@ -199,7 +185,7 @@ type Model struct {
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
-	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
+	l := list.New(nil, newDelegate(true), 0, 0)
 	l.Title = "plandeck"
 	l.SetStatusBarItemName("plan", "plans")
 	if time.Now().Day() == 1 {
@@ -332,9 +318,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		dark := msg.IsDark()
 		m.list.Styles = list.DefaultStyles(dark)
-		d := list.NewDefaultDelegate()
-		d.Styles = list.NewDefaultItemStyles(dark)
-		m.list.SetDelegate(d)
+		m.list.SetDelegate(newDelegate(dark))
 		return m, nil
 
 	case plansMsg:

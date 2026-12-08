@@ -1,9 +1,14 @@
 package ui
 
 import (
+	"bytes"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"charm.land/bubbles/v2/list"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/plandeck/internal/ghpr"
 	"github.com/hionay/plandeck/internal/plan"
@@ -77,5 +82,64 @@ func TestPRLine(t *testing.T) {
 	}
 	if got, want := prLine(p, states), " #1:OPEN ✗ci changes o/a#4:MERGED …ci approved #5:…"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestPRMarks(t *testing.T) {
+	p := plan.Plan{Repo: "o/r", PRs: []string{"1", "o/a#4", "x/b#5", "6"}}
+	states := map[string]ghpr.PR{
+		ghpr.Key("o/r", "1"):     {State: "OPEN", Checks: "fail", Review: "CHANGES_REQUESTED"},
+		ghpr.Key("o/r", "o/a#4"): {State: "MERGED", Checks: "fail", Review: "APPROVED"},
+		ghpr.Key("o/r", "x/b#5"): {State: "CLOSED"},
+	}
+	if got, want := ansi.Strip(prMarks(p, states)), "#1 ● ✗ci changes  a#4 ✓  x/b#5 ✕  #6 …"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestRowFits: a long row on a narrow list stays inside the width and keeps its tag.
+func TestRowFits(t *testing.T) {
+	p := plan.Plan{Title: "Timeout cleanup: what is left (orders and checkout retry limits)", Rel: "web/session-timeouts-cleanup.md",
+		Status: "active", PRs: []string{"Globex/checkout#41", "Globex/orders#317"}}
+	states := map[string]ghpr.PR{
+		ghpr.Key(p.Repo, p.PRs[0]): {State: "MERGED"},
+		ghpr.Key(p.Repo, p.PRs[1]): {State: "MERGED"},
+	}
+	d := newDelegate(true)
+	for _, w := range []int{12, 20} { // narrower than the tag needs
+		l := list.New([]list.Item{item{p: p, states: states}}, d, w, 10)
+		var b bytes.Buffer
+		d.Render(&b, l, 0, l.Items()[0])
+		for _, s := range strings.Split(b.String(), "\n") {
+			if ansi.StringWidth(s) > w {
+				t.Errorf("width %d: line %q too wide", w, ansi.Strip(s))
+			}
+		}
+	}
+	l := list.New([]list.Item{item{p: p, states: states}}, d, 72, 10)
+	var b bytes.Buffer
+	d.Render(&b, l, 0, l.Items()[0])
+	lines := strings.Split(b.String(), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("%d lines: %q", len(lines), b.String())
+	}
+	for _, s := range lines {
+		if w := ansi.StringWidth(s); w > 72 {
+			t.Errorf("width %d > 72: %q", w, ansi.Strip(s))
+		}
+	}
+	if head := ansi.Strip(lines[0]); !strings.HasSuffix(head, "close") || !strings.Contains(head, "…") {
+		t.Errorf("title line %q", head)
+	}
+	if meta := ansi.Strip(lines[1]); !strings.Contains(meta, "web/session-timeouts-cleanup  ") || !strings.Contains(meta, "checkout#41 ✓") {
+		t.Errorf("meta line %q", meta)
+	}
+}
+
+func TestPRMarksNoRepo(t *testing.T) {
+	for prs, want := range map[string]string{"o/a#1 o/b#2": "a#1 …  b#2 …", "o/a#1 x/b#2": "o/a#1 …  x/b#2 …"} {
+		if got := ansi.Strip(prMarks(plan.Plan{PRs: strings.Fields(prs)}, nil)); got != want {
+			t.Errorf("%s: got %q, want %q", prs, got, want)
+		}
 	}
 }
