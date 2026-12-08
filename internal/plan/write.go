@@ -124,8 +124,8 @@ func edit(path string, fn func(lines []string, end int, top *yaml.Node) ([]strin
 		if len(doc.Content) > 0 {
 			top = doc.Content[0]
 		}
-		if top.Kind != yaml.MappingNode {
-			return "", errors.New("front matter is not a mapping")
+		if top.Kind != yaml.MappingNode || top.Style&yaml.FlowStyle != 0 { // a {...} mapping shares lines between keys
+			return "", errors.New("front matter is not a block mapping")
 		}
 		lines, err := fn(lines, end, top)
 		return strings.Join(lines, "\n"), err
@@ -138,57 +138,53 @@ func AppendLog(path string, now time.Time, text string) error {
 	entry := "- " + now.Format(time.DateOnly) + " " + strings.Join(strings.Fields(text), " ")
 	return rewrite(path, func(s string) (string, error) {
 		lines := strings.Split(s, "\n")
-		start, fence := -1, false
+		at, fence := -1, false // at: insert index, after the Log section's last non-blank line
 		for i, l := range lines {
 			if strings.HasPrefix(l, "```") {
 				fence = !fence
 			}
-			if fence || !strings.HasPrefix(l, "## ") {
-				continue
-			}
-			if start >= 0 {
+			heading := !fence && (strings.HasPrefix(l, "# ") || strings.HasPrefix(l, "## "))
+			if at >= 0 && heading {
 				break
 			}
-			if strings.TrimSpace(l[3:]) == "Log" {
-				start = i
-			}
-		}
-		if start < 0 {
-			s = strings.TrimRight(s, "\n")
-			return s + "\n\n## Log\n" + entry + "\n", nil
-		}
-		at := start + 1 // after the last non-blank line of the section
-		for i := start + 1; i < len(lines); i++ {
-			if strings.HasPrefix(lines[i], "## ") && !inFence(lines[:i]) {
-				break
-			}
-			if strings.TrimSpace(lines[i]) != "" {
+			if heading && strings.HasPrefix(l, "## ") && strings.TrimSpace(l[3:]) == "Log" {
+				at = i + 1
+			} else if at >= 0 && strings.TrimSpace(l) != "" {
 				at = i + 1
 			}
 		}
-		return strings.Join(slices.Insert(lines, at, entry), "\n"), nil
+		if at >= 0 {
+			return strings.Join(slices.Insert(lines, at, entry), "\n"), nil
+		}
+		if s != "" && !strings.HasSuffix(s, "\n") {
+			s += "\n"
+		}
+		return s + "\n## Log\n" + entry + "\n", nil
 	})
 }
 
-func inFence(lines []string) bool {
-	n := 0
-	for _, l := range lines {
-		if strings.HasPrefix(l, "```") {
-			n++
-		}
-	}
-	return n%2 == 1
-}
-
 // rewrite replaces the file atomically, keeping its mode.
+// A symlink is followed so the link survives; an all-CRLF file stays CRLF.
 func rewrite(path string, fn func(string) (string, error)) error {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	out, err := fn(string(b))
+	in := string(b)
+	crlf := strings.Contains(in, "\r\n") && strings.Count(in, "\r\n") == strings.Count(in, "\n")
+	if crlf {
+		in = strings.ReplaceAll(in, "\r\n", "\n")
+	}
+	out, err := fn(in)
 	if err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	if crlf {
+		out = strings.ReplaceAll(out, "\n", "\r\n")
 	}
 	if out == string(b) {
 		return nil

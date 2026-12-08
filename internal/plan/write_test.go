@@ -18,7 +18,7 @@ var day = time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
 func TestWriteGolden(t *testing.T) {
 	ins, _ := filepath.Glob("../../testdata/write/*.md")
 	for _, in := range ins {
-		if filepath.Base(in) == "broken.md" {
+		if refused[filepath.Base(in)] {
 			continue
 		}
 		t.Run(filepath.Base(in), func(t *testing.T) {
@@ -41,16 +41,39 @@ func TestWriteGolden(t *testing.T) {
 	}
 }
 
-func TestWriteBrokenUntouched(t *testing.T) {
-	in := "../../testdata/write/broken.md"
-	f := copyTo(t, in)
-	if SetStatus(f, "done") == nil || AddPR(f, "3") == nil {
-		t.Fatal("want error on broken front matter")
+// refused holds front matter the writers must refuse without touching the file.
+var refused = map[string]bool{"broken.md": true, "flowmap.md": true}
+
+func TestWriteRefusedUntouched(t *testing.T) {
+	for name := range refused {
+		in := "../../testdata/write/" + name
+		f := copyTo(t, in)
+		if SetStatus(f, "done") == nil || AddPR(f, "3") == nil {
+			t.Errorf("%s: want an error", name)
+		}
+		got, _ := os.ReadFile(f)
+		want, _ := os.ReadFile(in)
+		if string(got) != string(want) {
+			t.Errorf("%s changed:\n%s", name, got)
+		}
 	}
-	got, _ := os.ReadFile(f)
-	want, _ := os.ReadFile(in)
-	if string(got) != string(want) {
-		t.Fatalf("broken file changed:\n%s", got)
+}
+
+func TestWriteKeepsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := copyTo(t, "../../testdata/write/missing.md")
+	link := filepath.Join(dir, "link.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetStatus(link, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Lstat(link); fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("link replaced by a regular file")
+	}
+	if b, _ := os.ReadFile(target); !strings.Contains(string(b), "status: done") {
+		t.Fatalf("target not updated:\n%s", b)
 	}
 }
 

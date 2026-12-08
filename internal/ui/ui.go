@@ -213,7 +213,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		it, sel := m.list.SelectedItem().(item)
 		switch {
 		case key.Matches(msg, keyNew):
-			return m, m.openForm(it.p.Project)
+			cmd := m.openForm(it.p.Project) // own statement: it mutates m before m is returned
+			return m, cmd
 		case sel && key.Matches(msg, keyEdit):
 			return m, editor(it.p.Path)
 		case sel && key.Matches(msg, keyReady, keyDone, keyDrop):
