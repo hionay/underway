@@ -98,20 +98,6 @@ func prLine(p plan.Plan, states map[string]ghpr.PR) string {
 	return b.String()
 }
 
-var (
-	green   = lipgloss.NewStyle().Foreground(lipgloss.Green)
-	red     = lipgloss.NewStyle().Foreground(lipgloss.Red)
-	yellow  = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
-	cyan    = lipgloss.NewStyle().Foreground(lipgloss.Cyan)
-	magenta = lipgloss.NewStyle().Foreground(lipgloss.Magenta)
-
-	needStyle = map[string]lipgloss.Style{
-		"fix front matter": red, "ci failed": red, "changes requested": yellow, "close": green, "run": green,
-	}
-	statusStyle = map[string]lipgloss.Style{"active": green, "ready": cyan, plan.Invalid: red}
-	stateMark   = map[string]string{"OPEN": green.Render("●"), "MERGED": magenta.Render("✓"), "CLOSED": red.Render("✕")}
-)
-
 // prMarks is the PRs' part of a list row: a short ref and a colored state mark, plus CI and
 // review for open PRs. The owner is dropped when it is the plan repo's owner.
 func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
@@ -164,9 +150,9 @@ func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
 // status, path, date and PRs. Its embedded default delegate supplies size, spacing and styles.
 type delegate struct{ list.DefaultDelegate }
 
-func newDelegate(dark bool) delegate {
+func newDelegate(p palette, dark bool) delegate {
 	d := list.NewDefaultDelegate()
-	d.Styles = list.NewDefaultItemStyles(dark)
+	d.Styles = p.itemStyles(dark)
 	return delegate{d}
 }
 

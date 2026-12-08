@@ -105,7 +105,7 @@ func TestRowFits(t *testing.T) {
 		ghpr.Key(p.Repo, p.PRs[0]): {State: "MERGED"},
 		ghpr.Key(p.Repo, p.PRs[1]): {State: "MERGED"},
 	}
-	d := newDelegate(true)
+	d := newDelegate(dragon, true)
 	for _, w := range []int{12, 20} { // narrower than the tag needs
 		l := list.New([]list.Item{item{p: p, states: states}}, d, w, 10)
 		var b bytes.Buffer
