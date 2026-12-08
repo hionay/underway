@@ -114,7 +114,7 @@ The first time you launch something for a project, plandeck asks you to pick the
 | `n` | new draft |
 | `e` | open the plan in `$EDITOR` |
 | `w` | write the plan with Claude (`/plan-write`) |
-| `r` `d` `x` | set ready, done or dropped (asks first) |
+| `r` `d` `x` `u` | set ready, done, dropped or back to draft (asks first) |
 | `g` | run, or continue if the worktree exists, in a pane |
 | `G` | run in the background |
 | `a` | focus the agent's pane |

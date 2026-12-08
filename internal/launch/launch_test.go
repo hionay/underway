@@ -36,10 +36,10 @@ func TestArgv(t *testing.T) {
 		t    Target
 		want string
 	}{
-		{Run(p, co, false, nil), "rex split --cwd " + co + " --label s --keep-open --json -- claude implement " + path + " -w s"},
-		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label s --keep-open --json -- claude implement " + path + " -w s --model sonnet"},
+		{Run(p, co, false, nil), "rex split --cwd " + co + " --label s --json -- sh -c " + hold + " sh claude implement " + path + " -w s"},
+		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label s --json -- sh -c " + hold + " sh claude implement " + path + " -w s --model sonnet"},
 		{Run(p, co, true, nil), "(" + co + ") claude --bg -w s implement " + path},
-		{Action(config.Defaults[0], p, co), "rex split --cwd " + co + " --label s:write --keep-open --json -- claude --effort high /plan-write s"},
+		{Action(config.Defaults[0], p, co), "rex split --cwd " + co + " --label s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write s"},
 	} {
 		out, err := Start(ctx, r, tc.t)
 		if err != nil {
@@ -130,3 +130,6 @@ func TestSend(t *testing.T) {
 		t.Error("sent outside Rex")
 	}
 }
+
+// hold mirrors rex's wrapper that keeps a pane open only when claude fails.
+const hold = `"$@" || { printf '\nexited %d, press Enter to close' $?; read _; }`

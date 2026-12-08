@@ -52,13 +52,14 @@ var (
 	keyReady   = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "set ready"))
 	keyDone    = key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "set done"))
 	keyDrop    = key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "set dropped"))
+	keyDraft   = key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "set draft"))
 	keyRun     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "run in a pane"))
 	keyBg      = key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "run in background"))
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
 	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close ritual"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 
-	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped"}
+	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped", "u": "draft"}
 
 	bold  = lipgloss.NewStyle().Bold(true)
 	faint = lipgloss.NewStyle().Faint(true)
@@ -193,14 +194,14 @@ func New(cfg *config.Config, r run.Runner) Model {
 	}
 	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh} }
 	l.AdditionalFullHelpKeys = func() []key.Binding {
-		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyRun, keyBg, keyFocus, keyClose, keyHand}
+		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyRun, keyBg, keyFocus, keyClose, keyHand}
 		for _, a := range cfg.Actions {
 			ks = append(ks, key.NewBinding(key.WithKeys(a.Key), key.WithHelp(a.Key, a.Name)))
 		}
 		return ks
 	}
 	l.KeyMap.NextPage.SetKeys("right", "l", "pgdown", "f") // "d" is set done
-	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b", "u")    // "h" is handover
+	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b")         // "h" is handover, "u" set draft
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
 	root := cfg.Root()
@@ -227,7 +228,8 @@ func (m Model) load() tea.Cmd {
 	}
 }
 
-func (m Model) blocks(gen int) tea.Cmd {
+// blocks reads the panes; quiet drops errors, for the poll that would otherwise repeat them every tick.
+func (m Model) blocks(gen int, quiet bool) tea.Cmd {
 	if !rex.Available() {
 		return nil
 	}
@@ -235,6 +237,9 @@ func (m Model) blocks(gen int) tea.Cmd {
 	return func() tea.Msg {
 		panes, err := rex.Blocks(context.Background(), r)
 		if err != nil {
+			if quiet {
+				return nil
+			}
 			return infoMsg{err: err}
 		}
 		return blocksMsg{gen, panes}
@@ -331,7 +336,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// states are kept across reloads: an agent writing its plan every few seconds must not cost gh calls.
 		m.panes, m.status = map[string]string{}, map[string]string{}
 		m.plans = msg.plans
-		cmds := []tea.Cmd{m.blocks(m.gen)}
+		cmds := []tea.Cmd{m.blocks(m.gen, false)}
 		for _, p := range msg.plans {
 			m.status[p.Project+"/"+p.Slug] = p.Status
 			for _, pr := range p.PRs {
@@ -355,6 +360,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.stamp = msg.s
 			m.gen++
 			cmds = append(cmds, m.load())
+		} else {
+			cmds = append(cmds, m.blocks(m.gen, true)) // a pane can close with no plan change
 		}
 		return m, tea.Batch(cmds...)
 
@@ -389,9 +396,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case blocksMsg:
 		if msg.gen == m.gen {
-			for k, v := range msg.panes { // fill, not replace: the list items share this map
-				m.panes[k] = v
-			}
+			// refill, not replace: the list items share this map
+			clear(m.panes)
+			maps.Copy(m.panes, msg.panes)
 			if id, ok := m.panes[m.cur.Slug]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
 				return m, m.capture(m.tailG, id, 0)
@@ -556,7 +563,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		case sel && key.Matches(msg, keyEdit):
 			return m, editor(it.p.Path)
-		case sel && key.Matches(msg, keyReady, keyDone, keyDrop):
+		case sel && key.Matches(msg, keyReady, keyDone, keyDrop, keyDraft):
 			st := setStatus[msg.String()]
 			if it.p.Status == st {
 				m.footer = it.p.Rel + " is already " + st
