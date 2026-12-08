@@ -262,15 +262,22 @@ func TestSlugErr(t *testing.T) {
 	}
 }
 
-// TestFooterWraps: a footer wider than the window wraps in full and the view keeps the window's height.
+// TestFooterWraps: a footer wider than the window wraps in full, the view keeps the window's
+// height, and the selected row stays on screen.
 func TestFooterWraps(t *testing.T) {
 	_, cfg := setup(t)
-	tm, _ := New(cfg, &run.Fake{}).Update(tea.WindowSizeMsg{Width: 30, Height: 12})
+	tm, _ := New(cfg, &run.Fake{}).Update(tea.WindowSizeMsg{Width: 30, Height: 20})
 	m := tm.(Model)
-	m.footer = "error: /a/very/long/path/to/some/plan/that/does/not/fit.md exists"
+	var items []list.Item
+	for _, s := range []string{"p1", "p2", "p3", "p4", "p5", "p6"} {
+		items = append(items, item{p: plan.Plan{Slug: s, Rel: "x/" + s, Project: "x"}})
+	}
+	m.list.SetItems(items)
+	m.list.Select(3) // the bottom row of the first page at this height
+	m.footer = "error: " + strings.Repeat("/a/very/long/path", 9) + ".md exists" // wraps to 6 lines
 	lines := strings.Split(m.View().Content, "\n")
-	if len(lines) > 12 {
-		t.Errorf("view is %d lines, window is 12", len(lines))
+	if len(lines) > 20 {
+		t.Errorf("view is %d lines, window is 20", len(lines))
 	}
 	for _, l := range lines {
 		if w := lipgloss.Width(l); w > 30 {
@@ -280,5 +287,8 @@ func TestFooterWraps(t *testing.T) {
 	got := strings.ReplaceAll(strings.Join(lines, ""), " ", "")
 	if !strings.Contains(got, strings.ReplaceAll(m.footer, " ", "")) {
 		t.Errorf("footer cut off:\n%s", strings.Join(lines, "\n"))
+	}
+	if !strings.Contains(m.View().Content, "x/p4") {
+		t.Errorf("selected row hidden:\n%s", strings.Join(lines, "\n"))
 	}
 }

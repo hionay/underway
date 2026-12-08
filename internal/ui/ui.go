@@ -177,7 +177,7 @@ type Model struct {
 	closing *closing        // non-nil while the close checklist is open
 	handing map[string]bool // slugs with a handover waiting for its Log line
 
-	footer  string    // one line under the list: confirm prompt, result or error
+	footer  string    // under the list, wrapped to its width: confirm prompt, result or error
 	confirm string    // status awaiting y/n for cur, "" when not confirming
 	form    *huh.Form // non-nil while a form is open
 	title   string    // the open form's heading
@@ -878,10 +878,9 @@ func (m Model) View() tea.View {
 		if w := m.list.Width(); w > 0 {
 			f = lipgloss.NewStyle().Width(w).Render(f) // wrap: a long path or error must not be cut off
 		}
-		// A wrapped footer takes the list's bottom lines (help first), so the selection never moves.
-		l := strings.Split(m.list.View(), "\n")
-		l = l[:max(0, min(len(l), m.list.Height()+1-lipgloss.Height(f)))]
-		s = strings.Join(append(l, f), "\n")
+		l := m.list // a copy, shortened for a wrapped footer; re-paginating keeps the selection on screen
+		l.SetHeight(max(1, m.list.Height()+1-lipgloss.Height(f)))
+		s = l.View() + "\n" + f
 	}
 	v := tea.NewView(s)
 	v.AltScreen = true
