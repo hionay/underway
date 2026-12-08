@@ -177,7 +177,7 @@ type Model struct {
 	closing *closing        // non-nil while the close checklist is open
 	handing map[string]bool // slugs with a handover waiting for its Log line
 
-	footer  string    // one line under the list: confirm prompt, result or error
+	footer  string    // under the list, wrapped to its width: confirm prompt, result or error
 	confirm string    // status awaiting y/n for cur, "" when not confirming
 	form    *huh.Form // non-nil while a form is open
 	title   string    // the open form's heading
@@ -622,6 +622,7 @@ func (m *Model) newPlanForm(project string) tea.Cmd {
 		return nil
 	}
 	var slug, title, why string
+	root := m.root
 	submit := func(m *Model) tea.Cmd {
 		root, r := m.root, m.r
 		pr := strings.TrimSpace(project)
@@ -633,15 +634,22 @@ func (m *Model) newPlanForm(project string) tea.Cmd {
 	}
 	return m.openForm("New plan", submit,
 		huh.NewInput().Title("Project").Suggestions(projects).Value(&project).Validate(notEmpty),
-		huh.NewInput().Title("Slug").Value(&slug).Validate(func(s string) error {
-			if !plan.SlugRE.MatchString(s) {
-				return fmt.Errorf("a-z 0-9 -, starting with a letter or digit")
-			}
-			return nil
-		}),
+		huh.NewInput().Title("Slug").Value(&slug).Validate(func(s string) error { return slugErr(root, project, s) }),
 		huh.NewInput().Title("Title").Value(&title),
 		huh.NewText().Title("Idea (optional)").Lines(4).Value(&why),
 	)
+}
+
+// slugErr checks the slug in the form, so a taken one keeps the form open; plan.Create still refuses to overwrite.
+func slugErr(root, project, slug string) error {
+	if !plan.SlugRE.MatchString(slug) {
+		return fmt.Errorf("a-z 0-9 -, starting with a letter or digit")
+	}
+	project = strings.TrimSpace(project)
+	if _, err := os.Stat(filepath.Join(root, project, slug+".md")); err == nil {
+		return fmt.Errorf("%s/%s exists (esc, then e edits it)", project, slug)
+	}
+	return nil
 }
 
 // withCheckout runs fn with p's checkout, first asking for the folder when the project has none.
@@ -866,7 +874,13 @@ func (m Model) View() tea.View {
 	} else if m.form != nil {
 		s = bold.Render(m.title) + "\n\n" + m.form.View()
 	} else {
-		s = m.list.View() + "\n" + m.footer
+		f := m.footer
+		if w := m.list.Width(); w > 0 {
+			f = lipgloss.NewStyle().Width(w).Render(f) // wrap: a long path or error must not be cut off
+		}
+		l := m.list // a copy, shortened for a wrapped footer; re-paginating keeps the selection on screen
+		l.SetHeight(max(1, m.list.Height()+1-lipgloss.Height(f)))
+		s = l.View() + "\n" + f
 	}
 	v := tea.NewView(s)
 	v.AltScreen = true

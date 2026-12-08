@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/list"
+	"charm.land/lipgloss/v2"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
@@ -239,5 +240,55 @@ func TestListFlow(t *testing.T) {
 		if !strings.HasPrefix(c, "gh ") {
 			t.Errorf("unexpected call %q", c)
 		}
+	}
+}
+
+// TestSlugErr: a slug already taken in the project is rejected in the form, so typed input is kept.
+func TestSlugErr(t *testing.T) {
+	root, _ := setup(t)
+	for _, c := range []struct {
+		project, slug string
+		ok            bool
+	}{
+		{"alpha", "active", false},
+		{" alpha ", "active", false},
+		{"alpha", "fresh", true},
+		{"beta", "active", true},
+		{"alpha", "Bad_Slug", false},
+	} {
+		if err := slugErr(root, c.project, c.slug); (err == nil) != c.ok {
+			t.Errorf("slugErr(%q, %q) = %v", c.project, c.slug, err)
+		}
+	}
+}
+
+// TestFooterWraps: a footer wider than the window wraps in full, the view keeps the window's
+// height, and the selected row stays on screen.
+func TestFooterWraps(t *testing.T) {
+	_, cfg := setup(t)
+	tm, _ := New(cfg, &run.Fake{}).Update(tea.WindowSizeMsg{Width: 30, Height: 20})
+	m := tm.(Model)
+	var items []list.Item
+	for _, s := range []string{"p1", "p2", "p3", "p4", "p5", "p6"} {
+		items = append(items, item{p: plan.Plan{Slug: s, Rel: "x/" + s, Project: "x"}})
+	}
+	m.list.SetItems(items)
+	m.list.Select(3) // the bottom row of the first page at this height
+	m.footer = "error: " + strings.Repeat("/a/very/long/path", 9) + ".md exists" // wraps to 6 lines
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) > 20 {
+		t.Errorf("view is %d lines, window is 20", len(lines))
+	}
+	for _, l := range lines {
+		if w := lipgloss.Width(l); w > 30 {
+			t.Errorf("line is %d wide, window is 30: %q", w, l)
+		}
+	}
+	got := strings.ReplaceAll(strings.Join(lines, ""), " ", "")
+	if !strings.Contains(got, strings.ReplaceAll(m.footer, " ", "")) {
+		t.Errorf("footer cut off:\n%s", strings.Join(lines, "\n"))
+	}
+	if !strings.Contains(m.View().Content, "x/p4") {
+		t.Errorf("selected row hidden:\n%s", strings.Join(lines, "\n"))
 	}
 }
