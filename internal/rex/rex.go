@@ -35,12 +35,14 @@ func Blocks(ctx context.Context, r run.Runner) (map[string]string, error) {
 }
 
 // Split opens a labelled pane in cwd running argv. Rex passes argv through unchanged, no shell re-quoting.
-// --keep-open leaves the pane up after claude exits, so a failed start shows its error, as pgo's shell did.
+// The pane closes when argv exits 0 (claude's /exit) and waits for Enter otherwise, so a failed start shows its error.
 func Split(ctx context.Context, r run.Runner, cwd, label string, argv []string) error {
-	args := append([]string{"split", "--cwd", cwd, "--label", label, "--keep-open", "--json", "--"}, argv...)
+	args := append([]string{"split", "--cwd", cwd, "--label", label, "--json", "--", "sh", "-c", holdOnFail, "sh"}, argv...)
 	_, err := r.Output(ctx, "rex", args...)
 	return err
 }
+
+const holdOnFail = `"$@" || { printf '\nexited %d, press Enter to close' $?; read _; }`
 
 // Focus focuses block id.
 func Focus(ctx context.Context, r run.Runner, id string) error {
