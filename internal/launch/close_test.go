@@ -77,7 +77,7 @@ func branchExists(co string) bool {
 }
 
 func TestClose(t *testing.T) {
-	panes := map[string]string{"s": "block:9"}
+	panes := map[string]string{"proj/s": "block:9"}
 	ctx := context.Background()
 
 	t.Run("merged", func(t *testing.T) {
@@ -160,7 +160,7 @@ func TestHandover(t *testing.T) {
 		return &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
 			switch {
 			case name == "rex" && args[1] == "ls":
-				return []byte(`{"blocks":[{"block_id":"block:9","label":"s"}]}`), nil
+				return []byte(`{"blocks":[{"block_id":"block:9","label":"proj/s"}]}`), nil
 			case name == "rex" && args[1] == "send" && write:
 				return nil, plan.AppendLog(p.Path, time.Now(), "done X, left Y")
 			}
@@ -176,7 +176,7 @@ func TestHandover(t *testing.T) {
 		"rex block ls --json",
 		"rex block send -b block:9 --submit -- Handover: add one line to the ## Log of " + p.Path + " with what is done and what is left, then stop. A fresh session continues from that line.",
 		"rex block close block:9",
-		"rex split --cwd " + wt + " --label s --json -- sh -c " + hold + " sh claude continue " + p.Path + " from its last Log line",
+		"rex split --cwd " + wt + " --label proj/s --json -- sh -c " + hold + " sh claude continue " + p.Path + " from its last Log line",
 	}
 	if got := r.Calls(); !slices.Equal(got, want) {
 		t.Errorf("calls\n%q\nwant\n%q", got, want)

@@ -28,7 +28,7 @@ func fake(blocks string) *run.Fake {
 
 func TestArgv(t *testing.T) {
 	co := t.TempDir()
-	p := plan.Plan{Slug: "s", Path: path}
+	p := plan.Plan{Project: "proj", Slug: "s", Path: path}
 	r := fake("")
 	ctx := context.Background()
 
@@ -36,10 +36,10 @@ func TestArgv(t *testing.T) {
 		t    Target
 		want string
 	}{
-		{Run(p, co, false, nil), "rex split --cwd " + co + " --label s --json -- sh -c " + hold + " sh claude implement " + path + " -w s"},
-		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label s --json -- sh -c " + hold + " sh claude implement " + path + " -w s --model sonnet"},
+		{Run(p, co, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude implement " + path + " -w s"},
+		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude implement " + path + " -w s --model sonnet"},
 		{Run(p, co, true, nil), "(" + co + ") claude --bg -w s implement " + path},
-		{Action(config.Defaults[0], p, co), "rex split --cwd " + co + " --label s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write s"},
+		{Action(config.Defaults[0], p, co), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write s"},
 	} {
 		out, err := Start(ctx, r, tc.t)
 		if err != nil {
@@ -72,7 +72,7 @@ func TestArgv(t *testing.T) {
 }
 
 func TestPreflight(t *testing.T) {
-	ok := plan.Plan{Slug: "s", Status: "ready", Repo: "o/r", BlockedBy: []string{"b"}}
+	ok := plan.Plan{Project: "proj", Slug: "s", Status: "ready", Repo: "o/r", BlockedBy: []string{"b"}}
 	sib := []plan.Plan{{Slug: "b", Status: "done"}}
 	if err := Preflight(ok, sib, "o/r", false, nil); err != nil {
 		t.Fatalf("ready plan refused: %v", err)
@@ -96,7 +96,7 @@ func TestPreflight(t *testing.T) {
 		"blocker missing": {ok, nil, "o/r", false, nil, "blocked by b (missing)"},
 		"wrong repo":      {ok, sib, "x/y", false, nil, "origin"},
 		"no repo":         {plan.Plan{Slug: "s", Status: "ready"}, nil, "", false, nil, "origin"},
-		"running":         {ok, sib, "o/r", false, map[string]string{"s": "block:1"}, "already has a pane"},
+		"running":         {ok, sib, "o/r", false, map[string]string{"proj/s": "block:1"}, "already has a pane"},
 	} {
 		err := Preflight(tc.p, tc.sib, tc.repo, tc.wt, tc.panes)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -108,8 +108,8 @@ func TestPreflight(t *testing.T) {
 func TestSend(t *testing.T) {
 	t.Setenv("REX_BLOCK", "block:me")
 	a := config.Action{Name: "steward", Where: config.AgentPane, Prompt: "/steward {slug}"}
-	p := plan.Plan{Slug: "s"}
-	r := fake(`{"blocks":[{"block_id":"block:9","label":"s"}]}`)
+	p := plan.Plan{Project: "proj", Slug: "s"}
+	r := fake(`{"blocks":[{"block_id":"block:9","label":"proj/s"}]}`)
 	if err := Send(context.Background(), r, a, p); err != nil {
 		t.Fatal(err)
 	}

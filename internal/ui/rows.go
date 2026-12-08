@@ -216,7 +216,7 @@ func (d delegate) Render(w io.Writer, m list.Model, index int, li list.Item) {
 	if prs := prMarks(i.p, i.states); prs != "" {
 		meta = append(meta, prs)
 	}
-	if _, ok := i.panes[i.p.Slug]; ok {
+	if _, ok := i.panes[i.p.Label()]; ok {
 		meta = append(meta, cyan.Render("▶ pane"))
 	}
 	body := head + "\n" + ansi.Truncate(strings.Join(meta, "  "), width, "…")
