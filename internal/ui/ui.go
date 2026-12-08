@@ -274,18 +274,33 @@ func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
 }
 
 // setRows ranks the loaded plans into the list, keeping the cursor on the same plan.
-// Unless forced, it does nothing while a filter is active or when the order is unchanged:
-// rows moving under the cursor while you type a filter would be worse than a stale order.
+// While a filter is active the order is kept: rows moving under the cursor while you
+// type a filter would be worse than a stale order. Forced, it still updates the rows'
+// contents in place then; unforced, it does nothing then or when the order is unchanged.
 func (m *Model) setRows(force bool) tea.Cmd {
 	rows := rank(m.plans, m.states, m.status)
-	if !force {
-		if m.list.FilterState() != list.Unfiltered {
+	cur := m.list.Items()
+	if m.list.FilterState() != list.Unfiltered {
+		if !force {
 			return nil
 		}
-		cur := m.list.Items()
-		if slices.EqualFunc(cur, rows, func(i list.Item, p plan.Plan) bool { return i.(item).p.Rel == p.Rel }) {
-			return nil
+		byRel := make(map[string]plan.Plan, len(rows))
+		for _, p := range rows {
+			byRel[p.Rel] = p
 		}
+		same := len(cur) == len(rows)
+		for i := 0; same && i < len(cur); i++ {
+			_, same = byRel[cur[i].(item).p.Rel]
+		}
+		if same { // SetItems would blank the filtered rows until the new matches arrive
+			var cmd tea.Cmd
+			for i, it := range cur {
+				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status}) // the last filter cmd sees every update
+			}
+			return cmd
+		}
+	} else if !force && slices.EqualFunc(cur, rows, func(i list.Item, p plan.Plan) bool { return i.(item).p.Rel == p.Rel }) {
+		return nil
 	}
 	sel, _ := m.list.SelectedItem().(item)
 	items := make([]list.Item, len(rows))
@@ -351,7 +366,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case stampMsg:
-		cmds := []tea.Cmd{m.watch()}
+		cmds := []tea.Cmd{m.watch(), m.setRows(false)} // catches up the order held while a filter was on
 		if msg.s != m.stamp {
 			m.stamp = msg.s
 			m.gen++
