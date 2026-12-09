@@ -72,8 +72,15 @@ func TestNeed(t *testing.T) {
 		{"ready too", func() plan.Plan { p := same; p.Status = "ready"; return p }(), "no log line"},
 		{"log line written", withLog(same, "- 2026-01-01 a\n- 2026-01-02 b"), ""},
 		{"done", func() plan.Plan { p := same; p.Status = "done"; return p }(), ""},
+		{"close beats no log line", func() plan.Plan { p := same; p.Repo, p.PRs = "o/r", []string{"1"}; return p }(), "close"},
+		{"asks beats ci failed", func() plan.Plan {
+			p := withLog(same, "- 2026-01-01 ASK: x?")
+			p.Repo, p.PRs = "o/r", []string{"2"}
+			return p
+		}(), "agent asks"},
 	} {
-		if got := need(c.p, nil, nil, ended); got != c.want {
+		states := st(merged, ghpr.PR{State: "OPEN", Checks: "fail"})
+		if got := need(c.p, states, nil, ended); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}

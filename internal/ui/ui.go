@@ -444,7 +444,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// refill, not replace: the list items share this map
 			clear(m.panes)
 			maps.Copy(m.panes, msg.panes)
-			cmd := m.setRows(false) // rows read the shared maps; this only reorders
+			cmd := m.setRows(false)                                                   // rows read the shared maps; this only reorders
 			if id, ok := m.panes[m.cur.Label()]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
 				return m, tea.Batch(cmd, m.capture(m.tailG, id, 0))
