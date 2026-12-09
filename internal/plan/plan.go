@@ -207,6 +207,7 @@ type fence string
 func (f *fence) step(line string) bool {
 	t := strings.TrimLeft(line, " ")
 	if *f == "" {
+		t = afterMarker(t) // a list item can open a fence on its marker line: "- ```sh"
 		for _, c := range []string{"`", "~"} {
 			// a backtick after a ``` opener makes it inline code, not a fence
 			if n := len(t) - len(strings.TrimLeft(t, c)); n >= 3 && !(c == "`" && strings.Contains(t[n:], "`")) {
@@ -220,6 +221,18 @@ func (f *fence) step(line string) bool {
 		*f = ""
 	}
 	return true
+}
+
+// afterMarker strips a leading list marker ("- ", "* ", "+ ", "1. ", "1) ") from t.
+func afterMarker(t string) string {
+	n := len(t) - len(strings.TrimLeft(t, "0123456789"))
+	switch {
+	case n == 0 && len(t) > 1 && strings.ContainsRune("-*+", rune(t[0])) && t[1] == ' ':
+		return strings.TrimLeft(t[2:], " ")
+	case n > 0 && len(t) > n+1 && (t[n] == '.' || t[n] == ')') && t[n+1] == ' ':
+		return strings.TrimLeft(t[n+2:], " ")
+	}
+	return t
 }
 
 // LastLog returns the last non-blank line of the Log section, trimmed, or "".

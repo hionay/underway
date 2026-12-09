@@ -60,9 +60,13 @@ func TestSectionFence(t *testing.T) {
 	if got := p.Section("Why"); !strings.HasPrefix(got, "w\n\n````markdown") || !strings.HasSuffix(got, "~~~\n## Log\n~~~") {
 		t.Errorf("Why = %q", got)
 	}
-	inline := Plan{Body: "## Why\n```code``` is inline\n\n## Log\n- 2026-12-09 x\n"}
-	if got := inline.Section("Log"); got != "- 2026-12-09 x" {
-		t.Errorf("inline code read as a fence: Log = %q", got)
+	for name, body := range map[string]string{
+		"inline code": "## Why\n```code``` is inline\n\n## Log\n- 2026-12-09 x\n",
+		"list fence":  "## Why\n- run:\n- ```sh\n  make\n  ```\n1. ~~~\n   ## not a heading\n   ~~~\n\n## Log\n- 2026-12-09 x\n",
+	} {
+		if got := (Plan{Body: body}).Section("Log"); got != "- 2026-12-09 x" {
+			t.Errorf("%s: Log = %q", name, got)
+		}
 	}
 }
 
