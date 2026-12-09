@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,18 +16,26 @@ import (
 )
 
 // newPlan mirrors `plan <slug> <title...>`: the project is the main checkout's
-// directory name, repo comes from origin, and the path is printed.
+// directory name, repo comes from origin, and the path is printed. Outside a
+// repo the project is the current directory's name and repo is left empty, so
+// a later `git init` there keeps the same project.
 func newPlan(ctx context.Context, w io.Writer, r run.Runner, root string, args []string) error {
 	if len(args) == 0 || !plan.SlugRE.MatchString(args[0]) {
 		return errors.New("usage: plandeck new <slug> [title...], slug in a-z 0-9 -")
 	}
-	common, err := r.Output(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return errors.New("not in a git repo")
+	var project, repo string
+	if common, err := r.Output(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
+		project = filepath.Base(filepath.Dir(strings.TrimSpace(string(common))))
+		url, _ := r.Output(ctx, "git", "remote", "get-url", "origin")
+		repo = gitx.RepoFromURL(string(url))
+	} else {
+		wd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		project = filepath.Base(wd)
 	}
-	project := filepath.Base(filepath.Dir(strings.TrimSpace(string(common))))
-	url, _ := r.Output(ctx, "git", "remote", "get-url", "origin")
-	f, err := plan.Create(root, project, args[0], strings.Join(args[1:], " "), "", gitx.RepoFromURL(string(url)), time.Now())
+	f, err := plan.Create(root, project, args[0], strings.Join(args[1:], " "), "", repo, time.Now())
 	if err != nil {
 		return err
 	}

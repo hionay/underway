@@ -187,10 +187,10 @@ Two commands work without the app, for shells, hooks and agents:
 
 ```sh
 plandeck ls [project] [-a]       # one line per plan with PR states; -a includes done and dropped
-plandeck new <slug> [title...]   # create a draft for the current repo, print its path
+plandeck new <slug> [title...]   # create a draft for the current repo or folder, print its path
 ```
 
-`plandeck new` takes the project name from the checkout's directory and `repo` from its `origin`, so an agent can run it from any worktree.
+`plandeck new` takes the project name from the checkout's directory and `repo` from its `origin`, so an agent can run it from any worktree. Outside a git repo it uses the current folder's name and leaves `repo` empty, so for a new idea you can `mkdir todo && cd todo && plandeck new mvp` and `git init` there later.
 
 ## Good to know
 
