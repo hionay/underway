@@ -1,0 +1,22 @@
+---
+status: done
+repo: o/r
+prs: [3]
+---
+# Nested fence
+
+## Why
+
+````markdown
+```
+## Log
+- 2026-01-01 inner
+````
+
+## Log
+- 2026-01-02 real
+- 2026-12-08 added three
+
+## Notes
+
+x

@@ -181,9 +181,9 @@ func parseFront(p *Plan, s string) string {
 // Section returns the text under "## name" up to the next "## " heading, trimmed.
 func (p Plan) Section(name string) string {
 	var b strings.Builder
-	in := false
+	in, f := false, fence("")
 	for line := range strings.SplitSeq(p.Body, "\n") {
-		if strings.HasPrefix(line, "## ") {
+		if !f.step(line) && strings.HasPrefix(line, "## ") {
 			if in {
 				break
 			}
@@ -196,6 +196,43 @@ func (p Plan) Section(name string) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// fence is the marker of the open code fence, "" outside one.
+type fence string
+
+// step moves past line and reports whether it is a fence line or inside a fence,
+// so a "## " there is not a heading. A fence closes only on a run of its own
+// character at least as long as the opener, so ``` inside ```` stays text.
+func (f *fence) step(line string) bool {
+	t := strings.TrimLeft(line, " ")
+	if *f == "" {
+		t = afterMarker(t) // a list item can open a fence on its marker line: "- ```sh"
+		for _, c := range []string{"`", "~"} {
+			// a backtick after a ``` opener makes it inline code, not a fence
+			if n := len(t) - len(strings.TrimLeft(t, c)); n >= 3 && !(c == "`" && strings.Contains(t[n:], "`")) {
+				*f = fence(t[:n])
+				return true
+			}
+		}
+		return false
+	}
+	if strings.HasPrefix(t, string(*f)) && strings.Trim(t, string((*f)[:1])+" \r") == "" {
+		*f = ""
+	}
+	return true
+}
+
+// afterMarker strips a leading list marker ("- ", "* ", "+ ", "1. ", "1) ") from t.
+func afterMarker(t string) string {
+	n := len(t) - len(strings.TrimLeft(t, "0123456789"))
+	switch {
+	case n == 0 && len(t) > 1 && strings.ContainsRune("-*+", rune(t[0])) && t[1] == ' ':
+		return strings.TrimLeft(t[2:], " ")
+	case n > 0 && len(t) > n+1 && (t[n] == '.' || t[n] == ')') && t[n+1] == ' ':
+		return strings.TrimLeft(t[n+2:], " ")
+	}
+	return t
 }
 
 // LastLog returns the last non-blank line of the Log section, trimmed, or "".

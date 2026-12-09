@@ -16,6 +16,8 @@ import (
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
@@ -160,6 +162,8 @@ type Model struct {
 	r      run.Runner
 	list   list.Model
 	pal    *palette    // nil until the terminal reports its background
+	light  bool        // the terminal reported a light background
+	md     mdCache     // the last Glamour render, see renderMarkdown
 	plans  []plan.Plan // the last loaded list, unsorted
 	status map[string]string
 	states map[string]ghpr.PR
@@ -363,6 +367,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.list.Styles = p.listStyles(dark)
 		m.list.Help.Styles = p.help()
 		m.list.SetDelegate(newDelegate(p, dark))
+		m.light = !dark
+		m.renderDetail()
 		return m, nil
 
 	case plansMsg:
@@ -963,7 +969,8 @@ func (m *Model) renderDetail() {
 	if m.detail == nil {
 		return
 	}
-	p := m.cur
+	p, w := m.cur, m.detail.Width()
+	wrap := lipgloss.NewStyle().Width(w) // word wrap here; the viewport's SoftWrap breaks mid-word
 	var b strings.Builder
 	b.WriteString(bold.Render(p.Title) + "\n")
 	b.WriteString(faint.Render(strings.Join([]string{p.Status, p.Rel, p.Repo}, " · ")) + "\n")
@@ -973,27 +980,68 @@ func (m *Model) renderDetail() {
 	if len(p.PRs) > 0 {
 		b.WriteString("PRs:" + prLine(p, m.states) + "\n")
 	}
+	content := wrap.Render(b.String()) + "\n"
+
+	var md []string
 	why, dec := p.Section("Why"), p.Section("Decisions")
 	if why == "" && dec == "" { // plans not written to the template: show the whole body
-		b.WriteString("\n" + strings.TrimSpace(p.Body) + "\n")
+		md = append(md, strings.TrimSpace(p.Body))
 	}
 	for _, st := range [][2]string{{"Why", why}, {"Decisions", dec}} {
 		if st[1] != "" {
-			b.WriteString("\n" + bold.Render("## "+st[0]) + "\n" + st[1] + "\n")
+			md = append(md, "## "+st[0]+"\n\n"+st[1])
 		}
 	}
 	if t := p.Section("Log"); t != "" {
 		lines := strings.Split(t, "\n")
 		lines = lines[max(0, len(lines)-logTail):]
-		b.WriteString("\n" + bold.Render("## Log") + "\n" + strings.Join(lines, "\n") + "\n")
+		md = append(md, "## Log\n\n"+strings.Join(lines, "\n"))
+	}
+	if s := strings.Join(md, "\n\n"); strings.TrimSpace(s) != "" {
+		content += m.renderMarkdown(s, w) + "\n"
 	}
 	if m.tail != "" {
 		lines := strings.Split(strings.TrimRight(m.tail, "\n"), "\n")
 		lines = lines[max(0, len(lines)-paneTail):]
-		b.WriteString("\n" + bold.Render("## Pane") + "\n" + strings.Join(lines, "\n") + "\n")
+		content += wrap.Render("\n"+bold.Render("## Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
 	}
-	// Word wrap here; the viewport's SoftWrap breaks mid-word.
-	m.detail.SetContent(lipgloss.NewStyle().Width(m.detail.Width()).Render(b.String()))
+	m.detail.SetContent(content)
+}
+
+// mdCache holds one Glamour render; its inputs fix the output.
+type mdCache struct {
+	in    string
+	w     int
+	light bool
+	out   string
+}
+
+// renderMarkdown renders md with Glamour at width w, cached because renderDetail runs on
+// every reload and pane tick. On an error it falls back to the raw text, wrapped.
+func (m *Model) renderMarkdown(md string, w int) string {
+	if m.pal == nil { // background unknown: either Glamour style could be unreadable, so stay plain
+		return lipgloss.NewStyle().Width(w).Render(md)
+	}
+	if c := m.md; c.in == md && c.w == w && c.light == m.light && c.out != "" {
+		return c.out
+	}
+	s := styles.DarkStyleConfig
+	if m.light {
+		s = styles.LightStyleConfig
+	}
+	margin := uint(0) // line up with the header and pane at column 0
+	s.Document.Margin = &margin
+	r, err := glamour.NewTermRenderer(glamour.WithStyles(s), glamour.WithWordWrap(w))
+	if err != nil {
+		return lipgloss.NewStyle().Width(w).Render(md)
+	}
+	out, err := r.Render(md)
+	if err != nil {
+		return lipgloss.NewStyle().Width(w).Render(md)
+	}
+	out = strings.Trim(out, "\n") // not TrimSpace: Glamour pads lines with spaces
+	m.md = mdCache{in: md, w: w, light: m.light, out: out}
+	return out
 }
 
 func (m Model) View() tea.View {
