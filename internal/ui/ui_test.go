@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	"charm.land/lipgloss/v2"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/hionay/plandeck/internal/config"
@@ -138,7 +140,7 @@ func TestLiveReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Close()
-	wait("2026-01-03 c", 8*time.Second)
+	wait("2026-01-03", 8*time.Second) // one word: glamour puts escape codes around spaces
 	if got := len(r.Calls()); got != calls {
 		t.Errorf("reload made %d gh calls", got-calls)
 	}
@@ -399,6 +401,45 @@ func press(m Model, k string) (Model, tea.Cmd) {
 	}
 	tm, cmd := m.Update(msg)
 	return tm.(Model), cmd
+}
+
+// TestDetailMarkdown: the detail view renders the plan body with Glamour, keeps the header,
+// fits a narrow terminal and re-renders when the terminal reports a light background.
+func TestDetailMarkdown(t *testing.T) {
+	root, cfg := setup(t)
+	body := "---\nstatus: active\nrepo: o/r\nprs: [1, 2]\nblocked_by: [other]\n---\n# Alpha one\n\n" +
+		"## Why\n\nSome **bold** words.\n\n## Decisions\n\n```sh\necho hi\n```\n\n## Log\n- 2026-01-01 a\n"
+	if err := os.WriteFile(filepath.Join(root, "alpha", "active.md"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "enter")
+	c := ansi.Strip(m.detail.GetContent())
+	for _, bad := range []string{"**", "```"} {
+		if strings.Contains(c, bad) {
+			t.Errorf("raw markdown %q left in:\n%s", bad, c)
+		}
+	}
+	for _, want := range []string{"bold", "echo hi", "Alpha one", "alpha/active.md · o/r", "blocked by: other", "## Log", "2026-01-01 a"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("missing %q in:\n%s", want, c)
+		}
+	}
+
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
+	m = tm.(Model)
+	for line := range strings.SplitSeq(m.detail.GetContent(), "\n") {
+		if w := ansi.StringWidth(line); w > 30 {
+			t.Errorf("line %d wide: %q", w, ansi.Strip(line))
+		}
+	}
+
+	before := m.detail.GetContent()
+	tm, _ = m.Update(tea.BackgroundColorMsg{Color: color.White})
+	m = tm.(Model)
+	if !m.light || m.detail.GetContent() == before {
+		t.Errorf("light background: light=%v, content unchanged=%v", m.light, m.detail.GetContent() == before)
+	}
 }
 
 func TestAgentSwitch(t *testing.T) {
