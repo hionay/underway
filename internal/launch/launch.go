@@ -101,26 +101,38 @@ func Check(ctx context.Context, r run.Runner, root string, p plan.Plan, checkout
 	return plan.SetRepo(p.Path, origin)
 }
 
-// Action builds a new-pane action's start: the plan's worktree if it has one, else the checkout.
-func Action(a config.Action, p plan.Plan, checkout string) Target {
+// Action builds a new-pane action's start under agent ag: the plan's worktree if it has one, else the checkout.
+// It fails when the action has no prompt for ag.
+func Action(a config.Action, ag config.Agent, p plan.Plan, checkout string) (Target, error) {
+	prompt, ok := a.PromptFor(ag.Name)
+	if !ok {
+		return Target{}, fmt.Errorf("%s has no %s prompt · tab switches back to claude", a.Name, ag.Name)
+	}
 	t := Target{Dir: checkout, Label: p.Label() + ":" + a.Name}
+	if ag.Name != config.Claude {
+		t.Label += "@" + ag.Name
+	}
 	if wt := Worktree(checkout, p.Slug); exists(wt) {
 		t.Dir = wt
 	}
-	t.Argv = []string{"claude"}
+	t.Argv = append([]string(nil), ag.Cmd...)
 	if a.Effort != "" {
 		t.Argv = append(t.Argv, "--effort", a.Effort)
 	}
-	if a.Model != "" {
+	if a.Model != "" && ag.Name == config.Claude { // model names differ between agents
 		t.Argv = append(t.Argv, "--model", a.Model)
 	}
-	t.Argv = append(t.Argv, Prompt(a, p))
-	return t
+	t.Argv = append(t.Argv, fill(prompt, p))
+	return t, nil
 }
 
 // Prompt fills {slug} and {path} in the action's prompt.
 func Prompt(a config.Action, p plan.Plan) string {
-	return strings.NewReplacer("{slug}", p.Slug, "{path}", p.Path).Replace(a.Prompt)
+	return fill(a.Prompt, p)
+}
+
+func fill(s string, p plan.Plan) string {
+	return strings.NewReplacer("{slug}", p.Slug, "{path}", p.Path).Replace(s)
 }
 
 // Send runs an agent-pane action: the prompt goes into the plan's pane.
