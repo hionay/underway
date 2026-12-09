@@ -21,6 +21,9 @@ func need(p plan.Plan, states map[string]ghpr.PR, status map[string]string) stri
 	if p.Status == plan.Invalid {
 		return "fix front matter"
 	}
+	if (p.Status == "ready" || p.Status == "active") && asks(p.LastLog()) {
+		return "agent asks"
+	}
 	prs := make([]ghpr.PR, len(p.PRs))
 	merged := 0
 	for i, pr := range p.PRs {
@@ -45,6 +48,18 @@ func need(p plan.Plan, states map[string]ghpr.PR, status map[string]string) stri
 		return "run"
 	}
 	return ""
+}
+
+// asks reports whether a Log line is "- YYYY-MM-DD ASK: ...": the agent stopped on a question for you.
+func asks(line string) bool {
+	rest, ok := strings.CutPrefix(line, "- ")
+	if !ok || len(rest) < 11 {
+		return false
+	}
+	if _, err := time.Parse(time.DateOnly, rest[:10]); err != nil {
+		return false
+	}
+	return strings.HasPrefix(rest[10:], " ASK:")
 }
 
 // rank returns ps sorted: plans that need you first, then newest created, then Rel.

@@ -50,6 +50,16 @@ func TestLoadFields(t *testing.T) {
 	}
 }
 
+func TestLastLog(t *testing.T) {
+	p := Plan{Body: "## Log\n- 2026-01-01 a\n- 2026-01-02 b\n\n## Other\nx\n"}
+	if got := p.LastLog(); got != "- 2026-01-02 b" {
+		t.Errorf("got %q", got)
+	}
+	if got := (Plan{Body: "## Why\nx\n"}).LastLog(); got != "" {
+		t.Errorf("no Log: got %q", got)
+	}
+}
+
 func TestList(t *testing.T) {
 	ps, err := List(root, "*", false)
 	if err != nil {
