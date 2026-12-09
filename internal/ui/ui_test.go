@@ -312,3 +312,81 @@ func TestQuitWarnsDuringHandover(t *testing.T) {
 		t.Error("second q did not quit")
 	}
 }
+
+// loaded returns a sized model with the fixtures loaded and row rel selected.
+func loaded(t *testing.T, cfg *config.Config, rel string) Model {
+	t.Helper()
+	var tm tea.Model = New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m := tm.(Model)
+	ps, err := plan.List(m.root, "*", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, _ = m.Update(plansMsg{gen: m.gen, plans: ps})
+	m = tm.(Model)
+	for i, it := range m.list.Items() {
+		if it.(item).p.Rel == rel {
+			m.list.Select(i)
+			return m
+		}
+	}
+	t.Fatalf("no row %s", rel)
+	return m
+}
+
+func press(m Model, k string) (Model, tea.Cmd) {
+	msg := tea.KeyPressMsg{Text: k, Code: []rune(k)[0]}
+	switch k {
+	case "tab":
+		msg = tea.KeyPressMsg{Code: tea.KeyTab}
+	case "enter":
+		msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "ctrl+d":
+		msg = tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}
+	}
+	tm, cmd := m.Update(msg)
+	return tm.(Model), cmd
+}
+
+func TestAgentSwitch(t *testing.T) {
+	_, cfg := setup(t)
+	cfg.Agents["agy"] = config.Agent{Name: "agy", Cmd: []string{"agy", "-i"}}
+	m := loaded(t, cfg, "alpha/active.md")
+
+	m, _ = press(m, "tab")
+	if m.list.Title != m.baseTitle+" · agy" {
+		t.Fatalf("title %q", m.list.Title)
+	}
+	for _, k := range []string{"g", "G", "h"} {
+		var cmd tea.Cmd
+		m, cmd = press(m, k)
+		if want := k + " runs claude only for now · tab switches back to claude"; m.footer != want || cmd != nil {
+			t.Errorf("%s: footer %q, cmd %v", k, m.footer, cmd != nil)
+		}
+	}
+	m, cmd := press(m, "w")
+	if cmd == nil {
+		t.Fatal("w: no cmd")
+	}
+	if msg, ok := cmd().(infoMsg); !ok || msg.err == nil || msg.err.Error() != "write has no agy prompt · tab switches back to claude" {
+		t.Errorf("w under agy: %#v", msg)
+	}
+	m, _ = press(m, "tab")
+	if m.list.Title != m.baseTitle {
+		t.Errorf("title back %q", m.list.Title)
+	}
+
+	m, _ = press(m, "/")
+	m, _ = press(m, "tab")
+	if m.list.Title != m.baseTitle || m.agent != config.Claude {
+		t.Errorf("tab in filter switched the agent: %q", m.list.Title)
+	}
+
+	_, cfg = setup(t)
+	m = loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "tab")
+	if m.footer != "only claude is set up: add [agents.<name>] to the config" || m.list.Title != m.baseTitle {
+		t.Errorf("one agent: footer %q title %q", m.footer, m.list.Title)
+	}
+}

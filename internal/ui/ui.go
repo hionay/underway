@@ -58,6 +58,7 @@ var (
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
 	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close ritual"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
+	keyAgent   = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch agent"))
 
 	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped", "u": "draft"}
 )
@@ -182,6 +183,9 @@ type Model struct {
 	form      *huh.Form // non-nil while a form is open
 	title     string    // the open form's heading
 	submit    func(m *Model) tea.Cmd
+
+	agent     string // agent for new-pane actions, switched with tab; never saved
+	baseTitle string // the list title without the agent
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
@@ -193,7 +197,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	}
 	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh} }
 	l.AdditionalFullHelpKeys = func() []key.Binding {
-		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyRun, keyBg, keyFocus, keyClose, keyHand}
+		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyRun, keyBg, keyFocus, keyClose, keyHand, keyAgent}
 		for _, a := range cfg.Actions {
 			ks = append(ks, key.NewBinding(key.WithKeys(a.Key), key.WithHelp(a.Key, a.Name)))
 		}
@@ -206,7 +210,8 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, handing: map[string]bool{}, stamp: plan.Stamp(root)}
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, handing: map[string]bool{}, stamp: plan.Stamp(root),
+		agent: config.Claude, baseTitle: l.Title}
 }
 
 func (m Model) Init() tea.Cmd {
@@ -518,6 +523,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.quitArmed = true
 			m.footer = "a handover is waiting for its Log line; quitting drops it, the pane stays open · q again to quit"
 			return m, nil
+		case key.Matches(msg, keyAgent):
+			m.switchAgent()
+			return m, nil
+		case sel && m.agent != config.Claude && key.Matches(msg, keyRun, keyBg, keyHand):
+			m.footer = msg.String() + " runs claude only for now · tab switches back to claude"
+			return m, nil
 		case key.Matches(msg, keyNew):
 			cmd := m.newPlanForm(it.p.Project) // own statement: it mutates m before m is returned
 			return m, cmd
@@ -730,9 +741,30 @@ func (m *Model) runAction(a config.Action, p plan.Plan) tea.Cmd {
 			return infoMsg{"sent " + a.Name + " to " + p.Slug, err}
 		}
 	}
+	ag := m.cfg.Agents[m.agent]
 	return m.withCheckout(p, func(_ *Model, co string) tea.Cmd {
-		return func() tea.Msg { return startMsg{launch.Action(a, p, co)} }
+		return func() tea.Msg {
+			t, err := launch.Action(a, ag, p, co)
+			if err != nil {
+				return infoMsg{err: err}
+			}
+			return startMsg{t}
+		}
 	})
+}
+
+// switchAgent moves to the next configured agent and shows it in the list title.
+func (m *Model) switchAgent() {
+	names := m.cfg.AgentNames()
+	if len(names) == 1 {
+		m.footer = "only claude is set up: add [agents.<name>] to the config"
+		return
+	}
+	m.agent = names[(slices.Index(names, m.agent)+1)%len(names)]
+	m.list.Title = m.baseTitle
+	if m.agent != config.Claude {
+		m.list.Title += " · " + m.agent
+	}
 }
 
 func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
