@@ -335,6 +335,12 @@ func TestDetailKeys(t *testing.T) {
 	if p, _ := plan.Load(root, path); p.Status != "done" || m.detail == nil {
 		t.Errorf("after y: status %q, detail open %v", p.Status, m.detail != nil)
 	}
+	ps, _ := plan.List(root, "*", false) // the reload leaves the done plan out
+	tm, _ = m.Update(plansMsg{gen: m.gen, plans: ps})
+	m = tm.(Model)
+	if m.cur.Status != "done" {
+		t.Errorf("detail view kept status %q after the reload", m.cur.Status)
+	}
 
 	if _, cmd := press(m, "e"); cmd == nil || m.detail == nil {
 		t.Error("e in detail: no editor cmd")
@@ -342,7 +348,7 @@ func TestDetailKeys(t *testing.T) {
 
 	y := m.detail.YOffset()
 	m, _ = press(m, "u")
-	if !strings.HasPrefix(m.footer, "set alpha/active.md from active to draft?") || m.detail.YOffset() != y {
+	if !strings.HasPrefix(m.footer, "set alpha/active.md from done to draft?") || m.detail.YOffset() != y {
 		t.Errorf("u in detail: footer %q, offset %d -> %d", m.footer, y, m.detail.YOffset())
 	}
 	m, _ = press(m, "n")

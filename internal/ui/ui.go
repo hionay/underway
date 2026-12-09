@@ -360,6 +360,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cur = p
 			}
 		}
+		if m.detail != nil && !m.all && !slices.ContainsFunc(msg.plans, func(p plan.Plan) bool { return p.Rel == m.cur.Rel }) {
+			if p, err := plan.Load(m.root, m.cur.Path); err == nil { // set done or dropped from the detail view: not in the list now
+				m.cur = p
+			}
+		}
 		m.renderDetail()
 		cmds = append(cmds, m.setRows(true))
 		return m, tea.Batch(cmds...)
@@ -500,6 +505,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.confirm != "" {
 			st, p := m.confirm, m.cur
 			m.confirm, m.footer = "", ""
+			if msg.String() == "ctrl+c" {
+				return m, tea.Quit
+			}
 			if msg.String() != "y" {
 				return m, nil
 			}
