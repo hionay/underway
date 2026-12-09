@@ -56,7 +56,24 @@ func TestNeed(t *testing.T) {
 		{"asked about", withLog(one, "- 2026-12-09 asked about X"), nil, nil, ""},
 	}
 	for _, c := range cases {
-		if got := need(c.p, c.states, c.status); got != c.want {
+		if got := need(c.p, c.states, c.status, nil); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	ended := map[string]string{"proj/s": "- 2026-01-01 a"}
+	same := withLog(plan.Plan{Project: "proj", Slug: "s", Status: "active"}, "- 2026-01-01 a")
+	for _, c := range []struct {
+		name string
+		p    plan.Plan
+		want string
+	}{
+		{"pane ended, no log line", same, "no log line"},
+		{"ready too", func() plan.Plan { p := same; p.Status = "ready"; return p }(), "no log line"},
+		{"log line written", withLog(same, "- 2026-01-01 a\n- 2026-01-02 b"), ""},
+		{"done", func() plan.Plan { p := same; p.Status = "done"; return p }(), ""},
+	} {
+		if got := need(c.p, nil, nil, ended); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -77,7 +94,7 @@ func TestRank(t *testing.T) {
 		{Rel: "p/0e.md", Status: "draft", Created: d(8)},
 	}
 	var got []string
-	for _, p := range rank(ps, nil, nil) {
+	for _, p := range rank(ps, nil, nil, nil) {
 		got = append(got, p.Rel)
 	}
 	if want := []string{"p/c.md", "p/d.md", "p/0e.md", "p/b.md", "p/a.md"}; !slices.Equal(got, want) {

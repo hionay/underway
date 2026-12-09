@@ -73,13 +73,13 @@ func TestFilterKeepsOrder(t *testing.T) {
 	for _, it := range m.list.Items() {
 		got = append(got, it.(item).p.Rel)
 	}
-	for _, p := range rank(m.plans, map[string]ghpr.PR{}, m.status) { // the order before any PR state arrived
+	for _, p := range rank(m.plans, map[string]ghpr.PR{}, m.status, m.ended) { // the order before any PR state arrived
 		want = append(want, p.Rel)
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("order changed under the filter:\n got %v\nwant %v", got, want)
 	}
-	if moved := rank(m.plans, m.states, m.status); len(moved) < 2 || moved[1].Rel != "alpha/active.md" {
+	if moved := rank(m.plans, m.states, m.status, m.ended); len(moved) < 2 || moved[1].Rel != "alpha/active.md" {
 		t.Errorf("control: with ci failed, alpha/active.md should rank second, got %v", moved[1].Rel)
 	}
 }
@@ -440,5 +440,83 @@ func TestAgentSwitch(t *testing.T) {
 	m, _ = press(m, "tab")
 	if m.footer != "only claude is set up: add [agents.<name>] to the config" || m.list.Title != m.baseTitle {
 		t.Errorf("one agent: footer %q title %q", m.footer, m.list.Title)
+	}
+}
+
+func TestDebrief(t *testing.T) {
+	root, cfg := setup(t)
+	path := filepath.Join(root, "alpha", "active.md")
+	m := loaded(t, cfg, "alpha/active.md")
+	send := func(msg tea.Msg) {
+		t.Helper()
+		tm, _ := m.Update(msg)
+		m = tm.(Model)
+	}
+	panes := func(labels ...string) {
+		t.Helper()
+		ps := map[string]string{}
+		for _, l := range labels {
+			ps[l] = "b-" + l
+		}
+		send(blocksMsg{gen: m.gen, panes: ps})
+	}
+	reload := func() {
+		t.Helper()
+		ps, err := plan.List(root, "*", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		send(plansMsg{gen: m.gen, plans: ps})
+	}
+	tag := func() string {
+		t.Helper()
+		for _, it := range m.list.Items() {
+			if i := it.(item); i.p.Rel == "alpha/active.md" {
+				return need(i.p, i.states, i.status, i.ended)
+			}
+		}
+		t.Fatal("no alpha/active row")
+		return ""
+	}
+
+	panes("alpha/active")
+	panes()
+	if got := tag(); got != "no log line" {
+		t.Fatalf("pane ended without a Log line: tag %q", got)
+	}
+	panes("alpha/active")
+	if got := tag(); got != "" {
+		t.Errorf("pane back: tag %q", got)
+	}
+	panes()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(b, "- 2026-12-09 done for today\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reload()
+	if got := tag(); got != "" {
+		t.Errorf("Log line written: tag %q", got)
+	}
+
+	panes("alpha/active")
+	reload()
+	panes("alpha/active")
+	if got := tag(); got != "" {
+		t.Errorf("reload between two polls with the pane: tag %q", got)
+	}
+}
+
+func TestDebriefActionPane(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	for _, ps := range []map[string]string{{"alpha/active:review": "b2"}, {}} {
+		tm, _ := m.Update(blocksMsg{gen: m.gen, panes: ps})
+		m = tm.(Model)
+	}
+	if len(m.ended) != 0 {
+		t.Errorf("action pane closed: ended %v", m.ended)
 	}
 }

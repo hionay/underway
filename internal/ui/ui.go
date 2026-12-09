@@ -148,6 +148,7 @@ type item struct {
 	states map[string]ghpr.PR
 	panes  map[string]string
 	status map[string]string // every loaded plan's status by project/slug
+	ended  map[string]string
 }
 
 // FilterValue starts with the title: the row highlights matches by rune index into it.
@@ -163,6 +164,8 @@ type Model struct {
 	status map[string]string
 	states map[string]ghpr.PR
 	panes  map[string]string // Rex block ids by label, from the last load
+	live   map[string]string // plan pane label -> the plan's LastLog when the pane was first seen
+	ended  map[string]string // plan pane label -> LastLog when its pane went away; in memory only
 	all    bool
 	gen    int    // bumped on every load so late answers from an old load are dropped
 	sgen   int    // bumped when R clears states so late gh answers are dropped
@@ -209,7 +212,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, handing: map[string]bool{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, stamp: plan.Stamp(root),
 		agent: config.Claude, baseTitle: l.Title}
 }
 
@@ -268,12 +271,38 @@ func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
 	}
 }
 
+// debrief notes plan panes that appeared or went away. One that went away while its plan's
+// last Log line was the same as when it appeared goes into m.ended: the agent left no Log line.
+func (m *Model) debrief(panes map[string]string) {
+	for _, p := range m.plans {
+		l := p.Label()
+		if _, on := panes[l]; on {
+			if _, seen := m.live[l]; !seen {
+				m.live[l] = p.LastLog()
+				delete(m.ended, l)
+			}
+			continue
+		}
+		if last, seen := m.live[l]; seen {
+			if (p.Status == "ready" || p.Status == "active") && p.LastLog() == last {
+				m.ended[l] = last
+			}
+			delete(m.live, l)
+		}
+	}
+	for l := range m.live { // its plan is no longer loaded
+		if _, on := panes[l]; !on {
+			delete(m.live, l)
+		}
+	}
+}
+
 // setRows ranks the loaded plans into the list, keeping the cursor on the same plan.
 // While a filter is active the order is kept: rows moving under the cursor while you
 // type a filter would be worse than a stale order. Forced, it still updates the rows'
 // contents in place then; unforced, it does nothing then or when the order is unchanged.
 func (m *Model) setRows(force bool) tea.Cmd {
-	rows := rank(m.plans, m.states, m.status)
+	rows := rank(m.plans, m.states, m.status, m.ended)
 	cur := m.list.Items()
 	if m.list.FilterState() != list.Unfiltered {
 		if !force {
@@ -290,7 +319,7 @@ func (m *Model) setRows(force bool) tea.Cmd {
 		if same { // SetItems would blank the filtered rows until the new matches arrive
 			var cmd tea.Cmd
 			for i, it := range cur {
-				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status}) // the last filter cmd sees every update
+				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status, m.ended}) // the last filter cmd sees every update
 			}
 			return cmd
 		}
@@ -301,7 +330,7 @@ func (m *Model) setRows(force bool) tea.Cmd {
 	items := make([]list.Item, len(rows))
 	idx := -1
 	for i, p := range rows {
-		items[i] = item{p, m.states, m.panes, m.status}
+		items[i] = item{p, m.states, m.panes, m.status, m.ended}
 		if sel.p.Rel != "" && p.Rel == sel.p.Rel {
 			idx = i
 		}
@@ -411,13 +440,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case blocksMsg:
 		if msg.gen == m.gen {
+			m.debrief(msg.panes)
 			// refill, not replace: the list items share this map
 			clear(m.panes)
 			maps.Copy(m.panes, msg.panes)
+			cmd := m.setRows(false) // rows read the shared maps; this only reorders
 			if id, ok := m.panes[m.cur.Label()]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
-				return m, m.capture(m.tailG, id, 0)
+				return m, tea.Batch(cmd, m.capture(m.tailG, id, 0))
 			}
+			return m, cmd
 		}
 		return m, nil
 
