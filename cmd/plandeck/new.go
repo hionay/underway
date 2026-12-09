@@ -24,16 +24,19 @@ func newPlan(ctx context.Context, w io.Writer, r run.Runner, root string, args [
 		return errors.New("usage: plandeck new <slug> [title...], slug in a-z 0-9 -")
 	}
 	var project, repo string
-	if common, err := r.Output(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
+	common, err := r.Output(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	switch {
+	case err == nil:
 		project = filepath.Base(filepath.Dir(strings.TrimSpace(string(common))))
 		url, _ := r.Output(ctx, "git", "remote", "get-url", "origin")
 		repo = gitx.RepoFromURL(string(url))
-	} else {
-		wd, err := os.Getwd()
-		if err != nil {
+	// shortcut: matches git's English message, so a localized git still errors; set LC_ALL=C there.
+	case strings.Contains(err.Error(), "not a git repository"):
+		if project, err = folderProject(root); err != nil {
 			return err
 		}
-		project = filepath.Base(wd)
+	default:
+		return err // missing git, dubious ownership, broken .git: don't guess a project
 	}
 	f, err := plan.Create(root, project, args[0], strings.Join(args[1:], " "), "", repo, time.Now())
 	if err != nil {
@@ -41,4 +44,28 @@ func newPlan(ctx context.Context, w io.Writer, r run.Runner, root string, args [
 	}
 	_, err = fmt.Fprintln(w, f)
 	return err
+}
+
+// folderProject is the current folder's name, resolved like git resolves it.
+// It refuses home and anything under the plans root, where a project name would be junk.
+func folderProject(root string) (string, error) {
+	wd, err := os.Getwd()
+	if err == nil {
+		wd, err = filepath.EvalSymlinks(wd)
+	}
+	if err != nil {
+		return "", err
+	}
+	home, _ := os.UserHomeDir()
+	if home != "" {
+		if h, err := filepath.EvalSymlinks(home); err == nil && h == wd {
+			return "", errors.New("not in a git repo: run it in the project's folder, not home")
+		}
+	}
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		if rel, err := filepath.Rel(r, wd); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", errors.New("not in a git repo: run it in the project's folder, not the plans folder")
+		}
+	}
+	return filepath.Base(wd), nil
 }
