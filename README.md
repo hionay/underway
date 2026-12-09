@@ -21,7 +21,7 @@ You don't type shell commands or slash commands. The only typing left is talking
   Faster search index
   active   api/search-index  Dec 5  #41 ✓  #44 ● …ci approved  ▶ pane
 
-  4 plans · enter detail · R refresh · ? more
+  4 plans · enter detail · g continue · v review · c close · ? more
 ```
 
 ## How it works
@@ -128,6 +128,8 @@ The first time you launch something for a project, plandeck asks you to pick the
 | `A` | show done and dropped plans too |
 | `?` | all keys |
 | `q` | quit |
+
+The plan keys (`g` `G` `a` `c` `h` `e` `r` `d` `x` `u`, your actions and `tab`) also work in the detail view, on the open plan. There `ctrl+u` and `ctrl+d` scroll half a page. The bottom line shows the keys that fit the selected plan's status; `?` lists them all.
 
 ## Your own actions
 
