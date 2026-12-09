@@ -197,3 +197,9 @@ func (p Plan) Section(name string) string {
 	}
 	return strings.TrimSpace(b.String())
 }
+
+// LastLog returns the last non-blank line of the Log section, trimmed, or "".
+func (p Plan) LastLog() string {
+	log := p.Section("Log")
+	return strings.TrimSpace(log[strings.LastIndexByte(log, '\n')+1:])
+}

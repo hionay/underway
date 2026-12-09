@@ -17,9 +17,12 @@ import (
 
 // need says why p needs you, or "". status holds every loaded plan's status by project/slug.
 // Reasons are words, not keys: action keys are user config.
-func need(p plan.Plan, states map[string]ghpr.PR, status map[string]string) string {
+func need(p plan.Plan, states map[string]ghpr.PR, status, ended map[string]string) string {
 	if p.Status == plan.Invalid {
 		return "fix front matter"
+	}
+	if (p.Status == "ready" || p.Status == "active") && asks(p.LastLog()) {
+		return "agent asks"
 	}
 	prs := make([]ghpr.PR, len(p.PRs))
 	merged := 0
@@ -36,7 +39,13 @@ func need(p plan.Plan, states map[string]ghpr.PR, status map[string]string) stri
 		return "ci failed"
 	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Review == "CHANGES_REQUESTED" }):
 		return "changes requested"
-	case p.Status == "ready":
+	case p.Status == "ready" || p.Status == "active":
+		if last, ok := ended[p.Label()]; ok && last == p.LastLog() { // its pane ended and no Log line came since
+			return "no log line"
+		}
+		if p.Status == "active" {
+			return ""
+		}
 		for _, b := range p.BlockedBy { // a blocker that is not loaded (done and hidden, or missing) does not count; g still runs preflight
 			if s, ok := status[p.Project+"/"+b]; ok && s != "done" {
 				return ""
@@ -47,12 +56,24 @@ func need(p plan.Plan, states map[string]ghpr.PR, status map[string]string) stri
 	return ""
 }
 
+// asks reports whether a Log line is "- YYYY-MM-DD ASK: ...": the agent stopped on a question for you.
+func asks(line string) bool {
+	rest, ok := strings.CutPrefix(line, "- ")
+	if !ok || len(rest) < 11 {
+		return false
+	}
+	if _, err := time.Parse(time.DateOnly, rest[:10]); err != nil {
+		return false
+	}
+	return strings.HasPrefix(rest[10:], " ASK:")
+}
+
 // rank returns ps sorted: plans that need you first, then newest created, then Rel.
-func rank(ps []plan.Plan, states map[string]ghpr.PR, status map[string]string) []plan.Plan {
+func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]string) []plan.Plan {
 	out := slices.Clone(ps)
 	needs := make(map[string]bool, len(out))
 	for _, p := range out {
-		needs[p.Rel] = need(p, states, status) != ""
+		needs[p.Rel] = need(p, states, status, ended) != ""
 	}
 	slices.SortStableFunc(out, func(a, b plan.Plan) int {
 		if na, nb := needs[a.Rel], needs[b.Rel]; na != nb {
@@ -169,7 +190,7 @@ func (d delegate) Render(w io.Writer, m list.Model, index int, li list.Item) {
 	box = box.UnsetForeground()
 	width := m.Width() - box.GetHorizontalFrameSize()
 
-	tag := need(i.p, i.states, i.status)
+	tag := need(i.p, i.states, i.status, i.ended)
 	tagW := 0
 	if ansi.StringWidth(tag)+3 > width { // too narrow for a tag and a title letter
 		tag = ""

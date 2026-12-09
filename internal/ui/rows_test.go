@@ -48,12 +48,47 @@ func TestNeed(t *testing.T) {
 		{"not fetched yet", active, nil, nil, ""},
 		{"invalid beats close", plan.Plan{Status: plan.Invalid, Repo: "o/r", PRs: []string{"1"}}, st(merged), nil, "fix front matter"},
 		{"ci beats changes", one, st(ghpr.PR{State: "OPEN", Checks: "fail", Review: "CHANGES_REQUESTED"}), nil, "ci failed"},
+		{"asks", withLog(one, "- 2026-12-09 ASK: x or y?"), nil, nil, "agent asks"},
+		{"asks beats close", withLog(one, "- 2026-12-09 ASK: x or y?"), st(merged), nil, "agent asks"},
+		{"asks ready", withLog(plan.Plan{Status: "ready"}, "- 2026-12-09 ASK: x?"), nil, nil, "agent asks"},
+		{"asks draft", withLog(plan.Plan{Status: "draft"}, "- 2026-12-09 ASK: x?"), nil, nil, ""},
+		{"answered", withLog(one, "- 2026-12-09 ASK: x?\n- 2026-12-09 x"), nil, nil, ""},
+		{"asked about", withLog(one, "- 2026-12-09 asked about X"), nil, nil, ""},
 	}
 	for _, c := range cases {
-		if got := need(c.p, c.states, c.status); got != c.want {
+		if got := need(c.p, c.states, c.status, nil); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
+
+	ended := map[string]string{"proj/s": "- 2026-01-01 a"}
+	same := withLog(plan.Plan{Project: "proj", Slug: "s", Status: "active"}, "- 2026-01-01 a")
+	for _, c := range []struct {
+		name string
+		p    plan.Plan
+		want string
+	}{
+		{"pane ended, no log line", same, "no log line"},
+		{"ready too", func() plan.Plan { p := same; p.Status = "ready"; return p }(), "no log line"},
+		{"log line written", withLog(same, "- 2026-01-01 a\n- 2026-01-02 b"), ""},
+		{"done", func() plan.Plan { p := same; p.Status = "done"; return p }(), ""},
+		{"close beats no log line", func() plan.Plan { p := same; p.Repo, p.PRs = "o/r", []string{"1"}; return p }(), "close"},
+		{"asks beats ci failed", func() plan.Plan {
+			p := withLog(same, "- 2026-01-01 ASK: x?")
+			p.Repo, p.PRs = "o/r", []string{"2"}
+			return p
+		}(), "agent asks"},
+	} {
+		states := st(merged, ghpr.PR{State: "OPEN", Checks: "fail"})
+		if got := need(c.p, states, nil, ended); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func withLog(p plan.Plan, log string) plan.Plan {
+	p.Body = "## Log\n" + log + "\n"
+	return p
 }
 
 func TestRank(t *testing.T) {
@@ -66,7 +101,7 @@ func TestRank(t *testing.T) {
 		{Rel: "p/0e.md", Status: "draft", Created: d(8)},
 	}
 	var got []string
-	for _, p := range rank(ps, nil, nil) {
+	for _, p := range rank(ps, nil, nil, nil) {
 		got = append(got, p.Rel)
 	}
 	if want := []string{"p/c.md", "p/d.md", "p/0e.md", "p/b.md", "p/a.md"}; !slices.Equal(got, want) {
