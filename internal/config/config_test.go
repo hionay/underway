@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,9 @@ func TestLoadCreatesAndSaves(t *testing.T) {
 	}
 	if len(c.Actions) != len(Defaults) || c.Actions[0].Key != "w" {
 		t.Errorf("default actions: %+v", c.Actions)
+	}
+	if got := c.AgentNames(); !slices.Equal(got, []string{"claude"}) {
+		t.Errorf("agents %q", got)
 	}
 	if err := c.SaveProject("plandeck", "/src/plan deck"); err != nil {
 		t.Fatal(err)
@@ -69,5 +73,70 @@ prompt = "run the tests"
 	os.WriteFile(path, []byte("[[actions]]\nkey = \"q\"\nprompt = \"x\"\nwhere = \"elsewhere\"\n"), 0o644)
 	if _, err := Load(path); err == nil {
 		t.Error("bad where accepted")
+	}
+}
+
+func TestAgents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	os.WriteFile(path, []byte(`
+[agents.agy]
+cmd = ["env", "X=1", "agy", "-i"]
+[agents.codex]
+cmd = ["codex"]
+[[actions]]
+key = "v"
+name = "review"
+where = "new-pane"
+prompt = "claude review {path}"
+[actions.agents]
+agy = "agy review {path}"
+`), 0o644)
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.AgentNames(); !slices.Equal(got, []string{"claude", "agy", "codex"}) {
+		t.Errorf("names %q", got)
+	}
+	if !slices.Equal(c.Agents["claude"].Cmd, []string{"claude"}) || c.Agents["agy"].Name != "agy" {
+		t.Errorf("agents %+v", c.Agents)
+	}
+	var v Action
+	for _, a := range c.Actions {
+		if a.Key == "v" {
+			v = a
+		}
+	}
+	for _, tc := range []struct {
+		agent, want string
+		ok          bool
+	}{{"agy", "agy review {path}", true}, {"claude", "claude review {path}", true}, {"codex", "", false}} {
+		if got, ok := v.PromptFor(tc.agent); got != tc.want || ok != tc.ok {
+			t.Errorf("PromptFor(%s) = %q %v", tc.agent, got, ok)
+		}
+	}
+	if got, ok := Defaults[0].PromptFor("agy"); got != "" || ok {
+		t.Errorf("default PromptFor(agy) = %q %v", got, ok)
+	}
+}
+
+func TestAgentsInvalid(t *testing.T) {
+	act := "[[actions]]\nkey = \"v\"\nname = \"review\"\nwhere = \"new-pane\"\nprompt = \"x\"\n[actions.agents]\n"
+	for _, tc := range []struct {
+		toml string
+		want []string
+	}{
+		{"[agents.agy]\ncmd = []\n", []string{"agy", "cmd"}},
+		{act + "agyy = \"x\"\n", []string{`"review"`, "agyy"}},
+		{act + "claude = \"x\"\n", []string{"prompt"}},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		os.WriteFile(path, []byte(tc.toml), 0o644)
+		_, err := Load(path)
+		for _, w := range tc.want {
+			if err == nil || !strings.Contains(err.Error(), w) {
+				t.Errorf("%q: got %v, want %q", tc.toml, err, w)
+			}
+		}
 	}
 }
