@@ -115,6 +115,6 @@ func (p palette) form(bool) *huh.Styles {
 }
 
 func (p palette) help() help.Styles {
-	key, desc, sep := lipgloss.NewStyle().Foreground(p.fg), lipgloss.NewStyle().Foreground(p.dim), lipgloss.NewStyle().Foreground(p.subtle)
+	key, desc, sep := lipgloss.NewStyle().Foreground(p.blue).Bold(true), lipgloss.NewStyle().Foreground(p.dim), lipgloss.NewStyle().Foreground(p.subtle)
 	return help.Styles{Ellipsis: sep, ShortKey: key, ShortDesc: desc, ShortSeparator: sep, FullKey: key, FullDesc: desc, FullSeparator: sep}
 }
