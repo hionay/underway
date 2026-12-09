@@ -122,6 +122,7 @@ The first time you launch something for a project, plandeck asks you to pick the
 | `v` | review the branch in a new pane |
 | `h` | hand over to a fresh session |
 | `m` | monthly retro |
+| `tab` | switch the agent for new-pane actions (`claude`, then your `[agents]`) |
 | `c` | close checklist |
 | `R` | refresh plans, PRs and panes |
 | `A` | show done and dropped plans too |
@@ -154,6 +155,25 @@ model = "opus"
 ```
 
 `{slug}` and `{path}` are filled in from the selected plan. When a new slash command joins your workflow, it's one `[[actions]]` entry, not a code change.
+
+### Other agents
+
+New-pane actions can start another agent CLI instead of Claude. Define it under `[agents]` and give each action you want to run there a prompt for it:
+
+```toml
+[agents.agy]
+cmd = ["env", "GOOGLE_CLOUD_PROJECT=my-project", "agy", "-i"]   # the prompt is added last
+
+[[actions]]
+key = "v"
+name = "review"
+where = "new-pane"
+prompt = "Review this branch against main for {path}: run one code-reviewer pass and report the findings. Do not fix anything."
+[actions.agents]
+agy = "Review this branch against main for {path}: read the plan, run git diff main...HEAD, and report findings ranked by severity. Change nothing."
+```
+
+`tab` cycles the agent and the list title shows it (`plandeck · agy`). Every start of the app begins on `claude`. Under another agent, an action without a prompt for that agent is refused rather than run with Claude, and `g`, `G` and `h` are refused too: they need `claude -w` and your CLAUDE.md plan rules. `s` and other `agent-pane` actions send into whatever is running in the pane. `effort` is passed to every agent, `model` only to Claude, and the pane is labelled `<project>/<slug>:<action>@<agent>`.
 
 ## For scripts and agents
 

@@ -31,6 +31,17 @@ func TestArgv(t *testing.T) {
 	p := plan.Plan{Project: "proj", Slug: "s", Path: path}
 	r := fake("")
 	ctx := context.Background()
+	claude := config.Agent{Name: "claude", Cmd: []string{"claude"}}
+	agy := config.Agent{Name: "agy", Cmd: []string{"env", "X=1", "agy", "-i"}}
+	review := config.Action{Key: "v", Name: "review", Where: config.NewPane, Prompt: "c {path}", Effort: "high", Model: "opus", Agents: map[string]string{"agy": "a {path}"}}
+	act := func(a config.Action, ag config.Agent) Target {
+		t.Helper()
+		tg, err := Action(a, ag, p, co)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tg
+	}
 
 	for _, tc := range []struct {
 		t    Target
@@ -39,7 +50,9 @@ func TestArgv(t *testing.T) {
 		{Run(p, co, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude implement " + path + " -w s"},
 		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude implement " + path + " -w s --model sonnet"},
 		{Run(p, co, true, nil), "(" + co + ") claude --bg -w s implement " + path},
-		{Action(config.Defaults[0], p, co), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write s"},
+		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write s"},
+		{act(review, agy), "rex split --cwd " + co + " --label proj/s:review@agy --json -- sh -c " + hold + " sh env X=1 agy -i --effort high a " + path},
+		{act(review, claude), "rex split --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --effort high --model opus c " + path},
 	} {
 		out, err := Start(ctx, r, tc.t)
 		if err != nil {
@@ -66,8 +79,11 @@ func TestArgv(t *testing.T) {
 	if c.Dir != wt || !slices.Equal(c.Argv, []string{"claude", "continue " + path + " from its last Log line"}) {
 		t.Errorf("continue: dir %s argv %q", c.Dir, c.Argv)
 	}
-	if a := Action(config.Defaults[0], p, co); a.Dir != wt {
+	if a := act(config.Defaults[0], claude); a.Dir != wt {
 		t.Errorf("action in worktree: dir %s", a.Dir)
+	}
+	if _, err := Action(config.Defaults[0], agy, p, co); err == nil || err.Error() != "write has no agy prompt · tab switches back to claude" {
+		t.Errorf("no agy prompt: %v", err)
 	}
 }
 

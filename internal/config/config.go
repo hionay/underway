@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,12 +17,31 @@ import (
 
 // Action is a prompt action: a key that starts Claude with a prompt.
 type Action struct {
-	Key    string `toml:"key"`
-	Name   string `toml:"name"`
-	Where  string `toml:"where"` // NewPane or AgentPane
-	Prompt string `toml:"prompt"`
-	Effort string `toml:"effort"`
-	Model  string `toml:"model"`
+	Key    string            `toml:"key"`
+	Name   string            `toml:"name"`
+	Where  string            `toml:"where"` // NewPane or AgentPane
+	Prompt string            `toml:"prompt"`
+	Effort string            `toml:"effort"`
+	Model  string            `toml:"model"`
+	Agents map[string]string `toml:"agents"` // agent name -> prompt, for agents other than claude
+}
+
+// PromptFor is the action's prompt under agent; false when it has none for that agent.
+func (a Action) PromptFor(agent string) (string, bool) {
+	if agent == Claude {
+		return a.Prompt, true
+	}
+	s := a.Agents[agent]
+	return s, s != ""
+}
+
+// Claude is the built-in agent.
+const Claude = "claude"
+
+// Agent is a command new-pane actions start; the prompt is appended as the last argument.
+type Agent struct {
+	Name string   `toml:"-"`
+	Cmd  []string `toml:"cmd"`
 }
 
 const (
@@ -44,6 +64,7 @@ type Config struct {
 	PlansDir string            `toml:"plans_dir"`
 	Projects map[string]string `toml:"projects"` // project name -> main checkout
 	Actions  []Action          `toml:"actions"`
+	Agents   map[string]Agent  `toml:"agents"`
 	path     string
 }
 
@@ -63,6 +84,14 @@ const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
 # where = "new-pane"
 # prompt = "/plan-write {slug}"
 # effort = "high"
+
+# Agents for new-pane actions; tab switches between them. claude is built in.
+# cmd is the start of the command line; the prompt goes last.
+# [agents.agy]
+# cmd = ["env", "GOOGLE_CLOUD_PROJECT=my-project", "agy", "-i"]
+# An action runs under another agent only with a prompt for it:
+# [actions.agents]
+# agy = "Review this branch against main for {path}. Change nothing."
 `
 
 // Path is $XDG_CONFIG_HOME/plandeck/config.toml, else ~/.config/plandeck/config.toml.
@@ -97,6 +126,19 @@ func Load(path string) (*Config, error) {
 	for k, v := range c.Projects {
 		c.Projects[k] = expand(v)
 	}
+	if c.Agents == nil {
+		c.Agents = map[string]Agent{}
+	}
+	for name, ag := range c.Agents {
+		if len(ag.Cmd) == 0 {
+			return nil, fmt.Errorf("%s: agents.%s needs a cmd", path, name)
+		}
+		ag.Name = name
+		c.Agents[name] = ag
+	}
+	if _, ok := c.Agents[Claude]; !ok {
+		c.Agents[Claude] = Agent{Name: Claude, Cmd: []string{Claude}}
+	}
 	acts := append([]Action(nil), Defaults...)
 next:
 	for _, a := range c.Actions {
@@ -105,6 +147,17 @@ next:
 		}
 		if len([]rune(a.Key)) != 1 || a.Prompt == "" || (a.Where != NewPane && a.Where != AgentPane) {
 			return nil, fmt.Errorf("%s: action %q needs a one-character key, a prompt, and where = %q or %q", path, a.Name, NewPane, AgentPane)
+		}
+		for name, prompt := range a.Agents {
+			if prompt == "" {
+				return nil, fmt.Errorf("%s: action %q: agents.%s is empty", path, a.Name, name)
+			}
+			if name == Claude {
+				return nil, fmt.Errorf("%s: action %q: claude's prompt is prompt, not agents.claude", path, a.Name)
+			}
+			if _, ok := c.Agents[name]; !ok {
+				return nil, fmt.Errorf("%s: action %q: no agent %q, add [agents.%s]", path, a.Name, name, name)
+			}
 		}
 		for i := range acts {
 			if acts[i].Key == a.Key {
@@ -116,6 +169,18 @@ next:
 	}
 	c.Actions = acts
 	return c, nil
+}
+
+// AgentNames is claude first, then the configured agents sorted by name.
+func (c *Config) AgentNames() []string {
+	names := []string{Claude}
+	for n := range c.Agents {
+		if n != Claude {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names[1:])
+	return names
 }
 
 // Root is the plans dir: PLANS_DIR, else plans_dir, else ~/plans.
