@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -47,6 +48,17 @@ func TestLoadFields(t *testing.T) {
 	}
 	if got := p.Section("Log"); got != "- 2026-01-01 a\n- 2026-01-02 b" {
 		t.Errorf("Log = %q", got)
+	}
+}
+
+// TestSectionFence: "## " lines inside a code fence are not headings, nested fences included.
+func TestSectionFence(t *testing.T) {
+	p := Plan{Body: "## Why\nw\n\n````markdown\n## Why\n```sh\necho\n```\n## Log\n- 2026-01-01 a\n````\n\n~~~\n## Log\n~~~\n\n## Log\n- 2026-12-09 real\n"}
+	if got := p.Section("Log"); got != "- 2026-12-09 real" {
+		t.Errorf("Log = %q", got)
+	}
+	if got := p.Section("Why"); !strings.HasPrefix(got, "w\n\n````markdown") || !strings.HasSuffix(got, "~~~\n## Log\n~~~") {
+		t.Errorf("Why = %q", got)
 	}
 }
 

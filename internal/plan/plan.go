@@ -181,9 +181,9 @@ func parseFront(p *Plan, s string) string {
 // Section returns the text under "## name" up to the next "## " heading, trimmed.
 func (p Plan) Section(name string) string {
 	var b strings.Builder
-	in := false
+	in, f := false, fence("")
 	for line := range strings.SplitSeq(p.Body, "\n") {
-		if strings.HasPrefix(line, "## ") {
+		if !f.step(line) && strings.HasPrefix(line, "## ") {
 			if in {
 				break
 			}
@@ -196,6 +196,29 @@ func (p Plan) Section(name string) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// fence is the marker of the open code fence, "" outside one.
+type fence string
+
+// step moves past line and reports whether it is a fence line or inside a fence,
+// so a "## " there is not a heading. A fence closes only on a run of its own
+// character at least as long as the opener, so ``` inside ```` stays text.
+func (f *fence) step(line string) bool {
+	t := strings.TrimLeft(line, " ")
+	if *f == "" {
+		for _, c := range []string{"`", "~"} {
+			if n := len(t) - len(strings.TrimLeft(t, c)); n >= 3 {
+				*f = fence(t[:n])
+				return true
+			}
+		}
+		return false
+	}
+	if strings.HasPrefix(t, string(*f)) && strings.Trim(t, string((*f)[:1])+" \r") == "" {
+		*f = ""
+	}
+	return true
 }
 
 // LastLog returns the last non-blank line of the Log section, trimmed, or "".

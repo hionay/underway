@@ -147,12 +147,9 @@ func AppendLog(path string, now time.Time, text string) error {
 	entry := "- " + now.Format(time.DateOnly) + " " + strings.Join(strings.Fields(text), " ")
 	return rewrite(path, func(s string) (string, error) {
 		lines := strings.Split(s, "\n")
-		at, fence := -1, false // at: insert index, after the Log section's last non-blank line
+		at, f := -1, fence("") // at: insert index, after the Log section's last non-blank line
 		for i, l := range lines {
-			if strings.HasPrefix(l, "```") {
-				fence = !fence
-			}
-			heading := !fence && (strings.HasPrefix(l, "# ") || strings.HasPrefix(l, "## "))
+			heading := !f.step(l) && (strings.HasPrefix(l, "# ") || strings.HasPrefix(l, "## "))
 			if at >= 0 && heading {
 				break
 			}
