@@ -208,7 +208,8 @@ func (f *fence) step(line string) bool {
 	t := strings.TrimLeft(line, " ")
 	if *f == "" {
 		for _, c := range []string{"`", "~"} {
-			if n := len(t) - len(strings.TrimLeft(t, c)); n >= 3 {
+			// a backtick after a ``` opener makes it inline code, not a fence
+			if n := len(t) - len(strings.TrimLeft(t, c)); n >= 3 && !(c == "`" && strings.Contains(t[n:], "`")) {
 				*f = fence(t[:n])
 				return true
 			}
