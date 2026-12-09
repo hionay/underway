@@ -104,7 +104,7 @@ func TestRank(t *testing.T) {
 	for _, p := range rank(ps, nil, nil, nil) {
 		got = append(got, p.Rel)
 	}
-	if want := []string{"p/c.md", "p/d.md", "p/0e.md", "p/b.md", "p/a.md"}; !slices.Equal(got, want) {
+	if want := []string{"p/d.md", "p/c.md", "p/0e.md", "p/b.md", "p/a.md"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
@@ -155,18 +155,19 @@ func TestRowFits(t *testing.T) {
 	var b bytes.Buffer
 	d.Render(&b, l, 0, l.Items()[0])
 	lines := strings.Split(b.String(), "\n")
-	if len(lines) != 2 {
+	// one row is the whole page: frame top with its section, title, meta, frame bottom
+	if len(lines) != 4 || !strings.HasPrefix(ansi.Strip(lines[0]), "╭─ ACTIVE 1 ─") || !strings.HasPrefix(ansi.Strip(lines[3]), "╰─") {
 		t.Fatalf("%d lines: %q", len(lines), b.String())
 	}
 	for _, s := range lines {
-		if w := ansi.StringWidth(s); w > 72 {
-			t.Errorf("width %d > 72: %q", w, ansi.Strip(s))
+		if w := ansi.StringWidth(s); w != 72 {
+			t.Errorf("width %d != 72: %q", w, ansi.Strip(s))
 		}
 	}
-	if head := ansi.Strip(lines[0]); !strings.HasSuffix(head, "close") || !strings.Contains(head, "…") {
+	if head := ansi.Strip(lines[1]); !strings.HasSuffix(head, "close │") || !strings.Contains(head, "…") {
 		t.Errorf("title line %q", head)
 	}
-	if meta := ansi.Strip(lines[1]); !strings.Contains(meta, "web/session-timeouts-cleanup  ") || !strings.Contains(meta, "checkout#41 ✓") {
+	if meta := ansi.Strip(lines[2]); !strings.Contains(meta, "web/session-timeouts-cleanup  ") || !strings.Contains(meta, "checkout#41 ✓") {
 		t.Errorf("meta line %q", meta)
 	}
 }

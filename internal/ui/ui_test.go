@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/list"
-	"charm.land/lipgloss/v2"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
@@ -98,14 +98,13 @@ func TestResortKeepsCursor(t *testing.T) {
 	}
 	tm, _ = m.Update(plansMsg{plans: ps})
 	m = tm.(Model)
-	last := len(m.list.Items()) - 1
-	m.list.Select(last) // alpha/active.md, the oldest
+	m.list.Select(2) // alpha/active.md: invalid plan, then the active section, oldest last
 	if m.list.SelectedItem().(item).p.Rel != "alpha/active.md" {
 		t.Fatalf("setup: selected %v", m.list.SelectedItem().(item).p.Rel)
 	}
 	tm, _ = m.Update(stateMsg{key: ghpr.Key("o/r", "1"), pr: ghpr.PR{State: "OPEN", Checks: "fail"}})
 	m = tm.(Model)
-	if i := m.list.Index(); i == last || m.list.SelectedItem().(item).p.Rel != "alpha/active.md" {
+	if i := m.list.Index(); i != 1 || m.list.SelectedItem().(item).p.Rel != "alpha/active.md" {
 		t.Errorf("index %d, selected %v", i, m.list.SelectedItem().(item).p.Rel)
 	}
 }
@@ -128,7 +127,8 @@ func TestLiveReload(t *testing.T) {
 	}
 	wait("●", 3*time.Second)
 	calls := len(r.Calls())
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnd}) // alpha/active.md is the oldest plan, so last
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown}) // alpha/active.md is third: invalid plan, then active, oldest last
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	wait("alpha/active.md · o/r", 3*time.Second) // the detail header; list rows never print this
 	f := filepath.Join(root, "alpha", "active.md")
@@ -224,7 +224,8 @@ func TestListFlow(t *testing.T) {
 			teatest.WithDuration(3*time.Second))
 	}
 	wait("●")
-	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnd}) // alpha/active.md is the oldest plan, so last
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown}) // alpha/active.md is third: invalid plan, then active, oldest last
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Type("c")
 	wait("not every PR is MERGED")
 	tm.Type("x")
@@ -275,7 +276,7 @@ func TestFooterWraps(t *testing.T) {
 		items = append(items, item{p: plan.Plan{Slug: s, Rel: "x/" + s, Project: "x"}})
 	}
 	m.list.SetItems(items)
-	m.list.Select(3) // the bottom row of the first page at this height
+	m.list.Select(3)                                                             // the bottom row of the first page at this height
 	m.footer = "error: " + strings.Repeat("/a/very/long/path", 9) + ".md exists" // wraps to 6 lines
 	lines := strings.Split(m.View().Content, "\n")
 	if len(lines) > 20 {
@@ -564,5 +565,27 @@ func TestDebriefActionPane(t *testing.T) {
 	}
 	if len(m.ended) != 0 {
 		t.Errorf("action pane closed: ended %v", m.ended)
+	}
+}
+
+// TestViewFitsSections: section box borders never push the view past the terminal height.
+func TestViewFitsSections(t *testing.T) {
+	_, cfg := setup(t)
+	var tm tea.Model = New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	m := tm.(Model)
+	ps, err := plan.List(m.root, "*", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for h := 15; h <= 40; h++ {
+		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 60, Height: h})
+		tm, _ = tm.Update(plansMsg{plans: ps})
+		for range len(ps) {
+			v := tm.View().Content
+			if got := lipgloss.Height(v); got > h {
+				t.Fatalf("height %d: view is %d lines:\n%s", h, got, ansi.Strip(v))
+			}
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
 	}
 }

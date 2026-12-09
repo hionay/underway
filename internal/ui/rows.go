@@ -68,7 +68,18 @@ func asks(line string) bool {
 	return strings.HasPrefix(rest[10:], " ASK:")
 }
 
-// rank returns ps sorted: plans that need you first, then newest created, then Rel.
+// sections is the order of the list's status sections; other statuses go last.
+var sections = []string{plan.Invalid, "active", "ready", "draft", "done", "dropped"}
+
+func section(status string) int {
+	if i := slices.Index(sections, status); i >= 0 {
+		return i
+	}
+	return len(sections)
+}
+
+// rank returns ps sorted by status section, then plans that need you first, then newest
+// created, then Rel.
 func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]string) []plan.Plan {
 	out := slices.Clone(ps)
 	needs := make(map[string]bool, len(out))
@@ -76,6 +87,9 @@ func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]st
 		needs[p.Rel] = need(p, states, status, ended) != ""
 	}
 	slices.SortStableFunc(out, func(a, b plan.Plan) int {
+		if c := section(a.Status) - section(b.Status); c != 0 {
+			return c
+		}
 		if na, nb := needs[a.Rel], needs[b.Rel]; na != nb {
 			if na {
 				return -1
@@ -167,28 +181,33 @@ func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
 	return strings.Join(out, "  ")
 }
 
-// delegate draws a plan as two lines: the title with why it needs you on the right, then
-// status, path, date and PRs. Its embedded default delegate supplies size, spacing and styles.
+// delegate draws each status section as a box titled with the status and its count. A plan
+// is its top line (the box's top when it starts a section or a page, else blank sides), the
+// title with why it needs you on the right, then status, path, date and PRs; a section's last
+// plan also draws the box's bottom, which Model.fit leaves room for. Its embedded default
+// delegate supplies styles.
 type delegate struct{ list.DefaultDelegate }
 
 func newDelegate(p palette, dark bool) delegate {
 	d := list.NewDefaultDelegate()
 	d.Styles = p.itemStyles(dark)
+	d.SetHeight(3)
+	d.SetSpacing(0)
 	return delegate{d}
 }
 
 func (d delegate) Render(w io.Writer, m list.Model, index int, li list.Item) {
 	i, ok := li.(item)
-	if !ok || m.Width() <= 0 {
+	if !ok || m.Width() < 5 {
 		return
 	}
 	s := d.Styles
-	box, title := s.NormalTitle, s.NormalTitle.UnsetPadding()
+	frame := lipgloss.NewStyle().Foreground(s.NormalDesc.GetForeground())
+	side, title := frame, s.NormalTitle.UnsetPadding()
 	if index == m.Index() && m.FilterState() != list.Filtering {
-		box, title = s.SelectedTitle, s.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
+		side, title = lipgloss.NewStyle().Foreground(s.SelectedTitle.GetForeground()), s.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
 	}
-	box = box.UnsetForeground()
-	width := m.Width() - box.GetHorizontalFrameSize()
+	width := m.Width() - 4 // "│ " and " │"
 
 	tag := need(i.p, i.states, i.status, i.ended)
 	tagW := 0
@@ -226,9 +245,47 @@ func (d delegate) Render(w io.Writer, m list.Model, index int, li list.Item) {
 	if _, ok := i.panes[i.p.Label()]; ok {
 		meta = append(meta, cyan.Render("▶ pane"))
 	}
-	body := head + "\n" + ansi.Truncate(strings.Join(meta, "  "), width, "…")
+	lines := []string{head, ansi.Truncate(strings.Join(meta, "  "), width, "…")}
 	if m.FilterState() == list.Filtering && m.FilterValue() == "" {
-		body = s.DimmedTitle.UnsetPadding().Render(ansi.Strip(body))
+		for j, l := range lines {
+			lines[j] = s.DimmedTitle.UnsetPadding().Render(ansi.Strip(l))
+		}
 	}
-	fmt.Fprint(w, box.Render(body))
+
+	items := m.VisibleItems()
+	start, end := m.Paginator.GetSliceBounds(len(items))
+	sections := m.FilterState() == list.Unfiltered // filtered rows are in match order: one box
+	status := func(j int) string { return items[j].(item).p.Status }
+	out := []string{strings.Repeat(" ", m.Width()-2)}
+	if index == start || (sections && status(index-1) != i.p.Status) {
+		label := ""
+		if sections {
+			label = sectionLabel(items, i.p.Status, m.Width()-3)
+		}
+		out[0] = frame.Render("╭─") + label + frame.Render(strings.Repeat("─", max(0, m.Width()-3-ansi.StringWidth(label)))+"╮")
+	} else {
+		out[0] = frame.Render("│" + out[0] + "│")
+	}
+	for _, l := range lines {
+		out = append(out, side.Render("│")+" "+l+strings.Repeat(" ", max(0, width-ansi.StringWidth(l)))+" "+side.Render("│"))
+	}
+	if index == end-1 || (sections && status(index+1) != i.p.Status) {
+		out = append(out, frame.Render("╰"+strings.Repeat("─", m.Width()-2)+"╯"))
+	}
+	fmt.Fprint(w, strings.Join(out, "\n"))
+}
+
+// sectionLabel is a section box's title: the status and how many plans have it, cut to max.
+func sectionLabel(items []list.Item, status string, max int) string {
+	n := 0
+	for _, it := range items {
+		if it.(item).p.Status == status {
+			n++
+		}
+	}
+	st, ok := statusStyle[status]
+	if !ok {
+		st = faint
+	}
+	return st.Bold(true).Render(ansi.Truncate(fmt.Sprintf(" %s %d ", strings.ToUpper(status), n), max, ""))
 }
