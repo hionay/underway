@@ -184,6 +184,7 @@ type Model struct {
 	closing *closing        // non-nil while the close checklist is open
 	handing map[string]bool // pane labels with a handover waiting for its Log line
 
+	height    int       // the terminal's, from the last WindowSizeMsg
 	footer    string    // under the list, wrapped to its width: confirm prompt, result or error
 	confirm   string    // status awaiting y/n for cur, "" when not confirming
 	quitArmed bool      // q was pressed once while a handover waits; the next q quits
@@ -325,6 +326,7 @@ func (m *Model) setRows(force bool) tea.Cmd {
 			for i, it := range cur {
 				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status, m.ended}) // the last filter cmd sees every update
 			}
+			m.fit() // statuses may have changed under the filter
 			return cmd
 		}
 	} else if !force && slices.EqualFunc(cur, rows, func(i list.Item, p plan.Plan) bool { return i.(item).p.Rel == p.Rel }) {
@@ -340,16 +342,34 @@ func (m *Model) setRows(force bool) tea.Cmd {
 		}
 	}
 	cmd := m.list.SetItems(items)
+	m.fit()
 	if idx >= 0 && m.list.FilterState() == list.Unfiltered {
 		m.list.Select(idx)
 	}
 	return cmd
 }
 
+// fit sizes the list to the terminal less the footer line and one line per box a page can
+// end: each section box's bottom border is drawn under its last row, outside the rows' height.
+func (m *Model) fit() {
+	if m.height == 0 {
+		return
+	}
+	seen := map[string]bool{}
+	for _, it := range m.list.Items() {
+		seen[it.(item).p.Status] = true
+	}
+	m.list.SetHeight(max(1, m.height-1))
+	reserve := min(max(1, len(seen)), m.list.Paginator.PerPage) // a page of n rows ends at most n boxes
+	m.list.SetHeight(max(1, m.height-1-reserve))
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.list.SetSize(msg.Width, msg.Height-1) // footer line
+		m.height = msg.Height
+		m.list.SetWidth(msg.Width)
+		m.fit()
 		if m.detail != nil {
 			m.detail.SetWidth(msg.Width)
 			m.detail.SetHeight(msg.Height - 1)
