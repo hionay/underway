@@ -313,6 +313,52 @@ func TestQuitWarnsDuringHandover(t *testing.T) {
 	}
 }
 
+// TestDetailKeys: plan keys act on the open plan, the confirm shows in the detail view,
+// u/d no longer scroll, and a form opened there draws over it.
+func TestDetailKeys(t *testing.T) {
+	root, cfg := setup(t)
+	path := filepath.Join(root, "alpha", "active.md")
+	m := loaded(t, cfg, "alpha/active.md")
+
+	m, _ = press(m, "enter")
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 8}) // shorter than the plan, so it scrolls
+	m = tm.(Model)
+	m, _ = press(m, "d")
+	want := "set alpha/active.md from active to done?"
+	if m.detail == nil || !strings.HasPrefix(m.footer, want) || !strings.Contains(m.View().Content, want) {
+		t.Fatalf("d in detail: open %v, footer %q", m.detail != nil, m.footer)
+	}
+	m, cmd := press(m, "y")
+	if msg, ok := cmd().(doneMsg); !ok || msg.err != nil {
+		t.Errorf("y: %#v", msg)
+	}
+	if p, _ := plan.Load(root, path); p.Status != "done" || m.detail == nil {
+		t.Errorf("after y: status %q, detail open %v", p.Status, m.detail != nil)
+	}
+
+	if _, cmd := press(m, "e"); cmd == nil || m.detail == nil {
+		t.Error("e in detail: no editor cmd")
+	}
+
+	y := m.detail.YOffset()
+	m, _ = press(m, "u")
+	if !strings.HasPrefix(m.footer, "set alpha/active.md from active to draft?") || m.detail.YOffset() != y {
+		t.Errorf("u in detail: footer %q, offset %d -> %d", m.footer, y, m.detail.YOffset())
+	}
+	m, _ = press(m, "n")
+	m, _ = press(m, "ctrl+d")
+	if m.detail.YOffset() <= y {
+		t.Errorf("ctrl+d did not scroll: offset %d", m.detail.YOffset())
+	}
+
+	m = loaded(t, cfg, "beta/nullstatus.md") // beta has no checkout: g asks for one
+	m, _ = press(m, "enter")
+	m, _ = press(m, "g")
+	if !strings.Contains(m.View().Content, "Checkout for") {
+		t.Errorf("form hidden behind the detail view:\n%s", m.View().Content)
+	}
+}
+
 // loaded returns a sized model with the fixtures loaded and row rel selected.
 func loaded(t *testing.T, cfg *config.Config, rel string) Model {
 	t.Helper()

@@ -195,7 +195,6 @@ func New(cfg *config.Config, r run.Runner) Model {
 	if time.Now().Day() == 1 {
 		l.Title += " · monthly retro due, press m"
 	}
-	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{keyOpen, keyRefresh} }
 	l.AdditionalFullHelpKeys = func() []key.Binding {
 		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyRun, keyBg, keyFocus, keyClose, keyHand, keyAgent}
 		for _, a := range cfg.Actions {
@@ -498,9 +497,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.closing != nil {
 			return m.updateClose(msg)
 		}
-		if m.detail != nil {
-			return m.updateDetail(msg)
-		}
 		if m.confirm != "" {
 			st, p := m.confirm, m.cur
 			m.confirm, m.footer = "", ""
@@ -510,6 +506,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, func() tea.Msg {
 				return doneMsg{p.Rel + " set to " + st, plan.SetStatus(p.Path, st)}
 			}
+		}
+		if m.detail != nil {
+			return m.updateDetail(msg)
 		}
 		if m.list.SettingFilter() {
 			break
@@ -526,80 +525,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keyAgent):
 			m.switchAgent()
 			return m, nil
-		case sel && m.agent != config.Claude && key.Matches(msg, keyRun, keyBg, keyHand):
-			m.footer = msg.String() + " runs claude only for now · tab switches back to claude"
-			return m, nil
 		case key.Matches(msg, keyNew):
 			cmd := m.newPlanForm(it.p.Project) // own statement: it mutates m before m is returned
 			return m, cmd
-		case sel && key.Matches(msg, keyRun, keyBg):
-			p, bg, r, root := it.p, msg.String() == "G", m.r, m.root
-			cmd := m.withCheckout(p, func(_ *Model, co string) tea.Cmd {
-				return func() tea.Msg {
-					if err := launch.Check(context.Background(), r, root, p, co); err != nil {
-						return infoMsg{err: err}
-					}
-					return argsMsg{p, co, bg}
-				}
-			})
-			return m, cmd
-		case sel && key.Matches(msg, keyFocus):
-			id, ok := m.panes[it.p.Label()]
-			if !ok {
-				m.footer = "no pane labelled " + it.p.Label()
-				return m, nil
-			}
-			r := m.r
-			return m, func() tea.Msg { return infoMsg{err: rex.Focus(context.Background(), r, id)} }
-		case sel && key.Matches(msg, keyClose):
-			p, r, merged := it.p, m.r, true
-			for _, pr := range p.PRs {
-				merged = merged && m.states[ghpr.Key(p.Repo, pr)].State == "MERGED"
-			}
-			cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
-				panes := maps.Clone(m.panes) // the Cmd runs off the Update goroutine
-				return func() tea.Msg {
-					steps, err := launch.CloseSteps(context.Background(), r, p, co, panes, merged)
-					if err != nil {
-						return infoMsg{err: err}
-					}
-					return stepsMsg{p, steps}
-				}
-			})
-			return m, cmd
-		case sel && key.Matches(msg, keyHand):
-			p, r := it.p, m.r
-			if m.handing[p.Label()] {
-				m.footer = "handover of " + p.Slug + " is already waiting for its Log line"
-				return m, nil
-			}
-			cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
-				m.handing[p.Label()] = true
-				return tea.Batch(
-					func() tea.Msg { return infoMsg{info: "handover: waiting for " + p.Slug + " to write its Log line"} },
-					func() tea.Msg {
-						ctx, cancel := context.WithTimeout(context.Background(), handoverWait)
-						defer cancel()
-						return handMsg{p.Label(), doneMsg{"handed " + p.Slug + " over to a fresh pane", launch.Handover(ctx, r, p, co, tailTick)}}
-					})
-			})
-			return m, cmd
-		case sel && key.Matches(msg, keyEdit):
-			return m, editor(it.p.Path)
-		case sel && key.Matches(msg, keyReady, keyDone, keyDrop, keyDraft):
-			st := setStatus[msg.String()]
-			if it.p.Status == st {
-				m.footer = it.p.Rel + " is already " + st
-				return m, nil
-			}
-			m.confirm, m.cur = st, it.p
-			m.footer = fmt.Sprintf("set %s from %s to %s? y/n", it.p.Rel, it.p.Status, st)
-			return m, nil
 		case key.Matches(msg, keyOpen):
 			if !sel {
 				return m, nil
 			}
 			vp := viewport.New(viewport.WithWidth(m.list.Width()), viewport.WithHeight(m.list.Height()-1))
+			// u, d and h are plan keys here: keep only their ctrl and arrow forms
+			vp.KeyMap.HalfPageUp.SetKeys("ctrl+u")
+			vp.KeyMap.HalfPageDown.SetKeys("ctrl+d")
+			vp.KeyMap.Left.SetKeys("left")
+			vp.KeyMap.Right.SetKeys("right")
 			m.detail, m.cur, m.tail = &vp, it.p, ""
 			m.renderDetail()
 			if id, ok := m.panes[it.p.Label()]; ok {
@@ -617,9 +555,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.gen++
 			return m, m.load()
 		}
-		if a, ok := m.action(msg.String()); ok && sel {
-			cmd := m.runAction(a, it.p)
-			return m, cmd
+		if sel {
+			if cmd, ok := m.planKey(msg, it.p); ok {
+				return m, cmd
+			}
 		}
 	}
 	if m.form != nil {
@@ -628,6 +567,82 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
 	return m, cmd
+}
+
+// planKey handles the keys that act on plan p, in the list and the detail view; false when k is none of them.
+func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
+	switch {
+	case m.agent != config.Claude && key.Matches(msg, keyRun, keyBg, keyHand):
+		m.footer = msg.String() + " runs claude only for now · tab switches back to claude"
+		return nil, true
+	case key.Matches(msg, keyRun, keyBg):
+		bg, r, root := msg.String() == "G", m.r, m.root
+		cmd := m.withCheckout(p, func(_ *Model, co string) tea.Cmd {
+			return func() tea.Msg {
+				if err := launch.Check(context.Background(), r, root, p, co); err != nil {
+					return infoMsg{err: err}
+				}
+				return argsMsg{p, co, bg}
+			}
+		})
+		return cmd, true
+	case key.Matches(msg, keyFocus):
+		id, ok := m.panes[p.Label()]
+		if !ok {
+			m.footer = "no pane labelled " + p.Label()
+			return nil, true
+		}
+		r := m.r
+		return func() tea.Msg { return infoMsg{err: rex.Focus(context.Background(), r, id)} }, true
+	case key.Matches(msg, keyClose):
+		r, merged := m.r, true
+		for _, pr := range p.PRs {
+			merged = merged && m.states[ghpr.Key(p.Repo, pr)].State == "MERGED"
+		}
+		cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
+			panes := maps.Clone(m.panes) // the Cmd runs off the Update goroutine
+			return func() tea.Msg {
+				steps, err := launch.CloseSteps(context.Background(), r, p, co, panes, merged)
+				if err != nil {
+					return infoMsg{err: err}
+				}
+				return stepsMsg{p, steps}
+			}
+		})
+		return cmd, true
+	case key.Matches(msg, keyHand):
+		r := m.r
+		if m.handing[p.Label()] {
+			m.footer = "handover of " + p.Slug + " is already waiting for its Log line"
+			return nil, true
+		}
+		cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
+			m.handing[p.Label()] = true
+			return tea.Batch(
+				func() tea.Msg { return infoMsg{info: "handover: waiting for " + p.Slug + " to write its Log line"} },
+				func() tea.Msg {
+					ctx, cancel := context.WithTimeout(context.Background(), handoverWait)
+					defer cancel()
+					return handMsg{p.Label(), doneMsg{"handed " + p.Slug + " over to a fresh pane", launch.Handover(ctx, r, p, co, tailTick)}}
+				})
+		})
+		return cmd, true
+	case key.Matches(msg, keyEdit):
+		return editor(p.Path), true
+	case key.Matches(msg, keyReady, keyDone, keyDrop, keyDraft):
+		st := setStatus[msg.String()]
+		if p.Status == st {
+			m.footer = p.Rel + " is already " + st
+			return nil, true
+		}
+		m.confirm, m.cur = st, p
+		m.footer = fmt.Sprintf("set %s from %s to %s? y/n", p.Rel, p.Status, st)
+		return nil, true
+	}
+	if a, ok := m.action(msg.String()); ok {
+		return m.runAction(a, p), true
+	}
+	return nil, false
 }
 
 func (m *Model) openForm(title string, submit func(m *Model) tea.Cmd, fields ...huh.Field) tea.Cmd {
@@ -751,6 +766,12 @@ func (m *Model) runAction(a config.Action, p plan.Plan) tea.Cmd {
 			return startMsg{t}
 		}
 	})
+}
+
+// hints are the status hints for p with this model's panes, actions and agents.
+func (m Model) hints(p plan.Plan) []key.Binding {
+	_, pane := m.panes[p.Label()]
+	return hints(p, pane, m.cfg.Actions, len(m.cfg.AgentNames()))
 }
 
 // switchAgent moves to the next configured agent and shows it in the list title.
@@ -878,6 +899,7 @@ func (m Model) viewClose() string {
 }
 
 func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m.footer = ""
 	switch {
 	case msg.String() == "ctrl+c":
 		return m, tea.Quit
@@ -885,6 +907,12 @@ func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.detail, m.tail, m.tailOn = nil, "", false
 		m.tailG++
 		return m, nil
+	case key.Matches(msg, keyAgent):
+		m.switchAgent()
+		return m, nil
+	}
+	if cmd, ok := m.planKey(msg, m.cur); ok {
+		return m, cmd
 	}
 	vp, cmd := m.detail.Update(msg)
 	m.detail = &vp
@@ -930,18 +958,34 @@ func (m *Model) renderDetail() {
 
 func (m Model) View() tea.View {
 	var s string
-	if m.detail != nil {
-		s = m.detail.View() + "\n" + faint.Render("esc back · j/k scroll · ctrl+c quit")
-	} else if m.closing != nil {
-		s = m.viewClose()
-	} else if m.form != nil {
-		s = bold.Render(m.title) + "\n\n" + m.form.View()
-	} else {
-		f := m.footer
-		if w := m.list.Width(); w > 0 {
+	f := m.footer
+	wrap := func(w int) {
+		if w > 0 {
 			f = lipgloss.NewStyle().Width(w).Render(f) // wrap: a long path or error must not be cut off
 		}
+	}
+	switch {
+	case m.form != nil:
+		s = bold.Render(m.title) + "\n\n" + m.form.View()
+	case m.closing != nil:
+		s = m.viewClose()
+	case m.detail != nil:
+		if f == "" {
+			f = faint.Render("esc back · j/k scroll · " + hintLine(m.hints(m.cur)))
+		}
+		wrap(m.detail.Width())
+		d := *m.detail // a copy, shortened for a wrapped footer
+		d.SetHeight(max(1, m.detail.Height()+1-lipgloss.Height(f)))
+		s = d.View() + "\n" + f
+	default:
+		wrap(m.list.Width())
 		l := m.list // a copy, shortened for a wrapped footer; re-paginating keeps the selection on screen
+		l.AdditionalShortHelpKeys = func() []key.Binding {
+			if it, ok := m.list.SelectedItem().(item); ok {
+				return append([]key.Binding{keyOpen}, m.hints(it.p)...)
+			}
+			return []key.Binding{keyOpen}
+		}
 		l.SetHeight(max(1, m.list.Height()+1-lipgloss.Height(f)))
 		s = l.View() + "\n" + f
 	}
