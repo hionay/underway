@@ -129,6 +129,7 @@ func TestAgentsInvalid(t *testing.T) {
 		{"[agents.agy]\ncmd = []\n", []string{"agy", "cmd"}},
 		{act + "agyy = \"x\"\n", []string{`"review"`, "agyy"}},
 		{act + "claude = \"x\"\n", []string{"prompt"}},
+		{"[agents.agy]\ncmd = [\"agy\"]\n" + act + "agy = \"\"\n", []string{"agy", "empty"}},
 	} {
 		path := filepath.Join(t.TempDir(), "config.toml")
 		os.WriteFile(path, []byte(tc.toml), 0o644)

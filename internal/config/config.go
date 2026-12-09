@@ -148,7 +148,10 @@ next:
 		if len([]rune(a.Key)) != 1 || a.Prompt == "" || (a.Where != NewPane && a.Where != AgentPane) {
 			return nil, fmt.Errorf("%s: action %q needs a one-character key, a prompt, and where = %q or %q", path, a.Name, NewPane, AgentPane)
 		}
-		for name := range a.Agents {
+		for name, prompt := range a.Agents {
+			if prompt == "" {
+				return nil, fmt.Errorf("%s: action %q: agents.%s is empty", path, a.Name, name)
+			}
 			if name == Claude {
 				return nil, fmt.Errorf("%s: action %q: claude's prompt is prompt, not agents.claude", path, a.Name)
 			}
