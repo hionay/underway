@@ -1019,6 +1019,9 @@ type mdCache struct {
 // renderMarkdown renders md with Glamour at width w, cached because renderDetail runs on
 // every reload and pane tick. On an error it falls back to the raw text, wrapped.
 func (m *Model) renderMarkdown(md string, w int) string {
+	if m.pal == nil { // background unknown: either Glamour style could be unreadable, so stay plain
+		return lipgloss.NewStyle().Width(w).Render(md)
+	}
 	if c := m.md; c.in == md && c.w == w && c.light == m.light && c.out != "" {
 		return c.out
 	}

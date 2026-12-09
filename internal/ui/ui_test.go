@@ -408,12 +408,17 @@ func press(m Model, k string) (Model, tea.Cmd) {
 func TestDetailMarkdown(t *testing.T) {
 	root, cfg := setup(t)
 	body := "---\nstatus: active\nrepo: o/r\nprs: [1, 2]\nblocked_by: [other]\n---\n# Alpha one\n\n" +
-		"## Why\n\nSome **bold** words.\n\n## Decisions\n\n```sh\necho hi\n```\n\n## Log\n- 2026-01-01 a\n"
+		"## Why\n\nSome **bold** words.\n\n## Decisions\n\n```sh\necho hi\ngh pr create --title \"a long one\" --body-file /some/long/path/to/body.md\n```\n\n## Log\n- 2026-01-01 a\n"
 	if err := os.WriteFile(filepath.Join(root, "alpha", "active.md"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	m := loaded(t, cfg, "alpha/active.md")
 	m, _ = press(m, "enter")
+	if c := m.detail.GetContent(); !strings.Contains(c, "**bold**") {
+		t.Errorf("background unknown: want the plain text, got:\n%s", c)
+	}
+	tm, _ := m.Update(tea.BackgroundColorMsg{Color: color.Black})
+	m = tm.(Model)
 	c := ansi.Strip(m.detail.GetContent())
 	for _, bad := range []string{"**", "```"} {
 		if strings.Contains(c, bad) {
@@ -426,7 +431,7 @@ func TestDetailMarkdown(t *testing.T) {
 		}
 	}
 
-	tm, _ := m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
+	tm, _ = m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
 	m = tm.(Model)
 	for line := range strings.SplitSeq(m.detail.GetContent(), "\n") {
 		if w := ansi.StringWidth(line); w > 30 {
