@@ -1,0 +1,33 @@
+package ui
+
+import (
+	"testing"
+
+	"github.com/hionay/plandeck/internal/config"
+	"github.com/hionay/plandeck/internal/plan"
+)
+
+func TestHints(t *testing.T) {
+	noV := []config.Action{config.Defaults[0], config.Defaults[1], config.Defaults[3]}
+	for _, tc := range []struct {
+		status string
+		pane   bool
+		acts   []config.Action
+		agents int
+		want   string
+	}{
+		{"draft", false, config.Defaults, 1, "w write · r ready · e edit"},
+		{"ready", false, config.Defaults, 1, "g run · G bg · w write · e edit"},
+		{"active", true, config.Defaults, 1, "a focus · s steward · v review · h handover"},
+		{"active", false, config.Defaults, 1, "g continue · v review · c close"},
+		{plan.Invalid, false, config.Defaults, 1, "e edit"},
+		{"done", false, config.Defaults, 1, "u draft · e edit"},
+		{"dropped", false, config.Defaults, 1, "u draft · e edit"},
+		{"active", true, config.Defaults, 2, "a focus · s steward · v review · h handover · tab agent"},
+		{"active", false, noV, 1, "g continue · c close"},
+	} {
+		if got := hintLine(hints(plan.Plan{Status: tc.status}, tc.pane, tc.acts, tc.agents)); got != tc.want {
+			t.Errorf("%s pane=%v agents=%d: got %q, want %q", tc.status, tc.pane, tc.agents, got, tc.want)
+		}
+	}
+}
