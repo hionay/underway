@@ -100,7 +100,7 @@ func TestRank(t *testing.T) {
 		{Rel: "p/0e.md", Status: "draft", Touched: d(8)},
 	}
 	var got []string
-	for _, p := range rank(ps, nil, nil, nil) {
+	for _, p := range rank(ps, nil, nil, nil, false) {
 		got = append(got, p.Rel)
 	}
 	if want := []string{"p/d.md", "p/c.md", "p/0e.md", "p/b.md", "p/a.md"}; !slices.Equal(got, want) {
@@ -287,5 +287,44 @@ func TestPRMarksNoRepo(t *testing.T) {
 		if got := ansi.Strip(prMarks(plan.Plan{PRs: strings.Fields(prs)}, strings.Fields(prs), nil)); got != want {
 			t.Errorf("%s: got %q, want %q", prs, got, want)
 		}
+	}
+}
+
+func TestRankByProject(t *testing.T) {
+	d := func(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, time.Local) }
+	ps := []plan.Plan{
+		{Rel: "b/old.md", Project: "b", Status: "active", Touched: d(1)},
+		{Rel: "a/x.md", Project: "a", Status: "draft", Touched: d(5)},
+		{Rel: "c/y.md", Project: "c", Status: "draft", Touched: d(5)},
+		{Rel: "b/new.md", Project: "b", Status: "draft", Touched: d(9)},
+		{Rel: "a/z.md", Project: "a", Status: "active", Touched: d(2)},
+	}
+	var got []string
+	for _, p := range rank(ps, nil, nil, nil, true) {
+		got = append(got, p.Rel)
+	}
+	// b holds the newest plan; a and c tie on newest and go by name; status first inside a project.
+	if want := []string{"b/old.md", "b/new.md", "a/z.md", "a/x.md", "c/y.md"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestProjectBoxes: by project, rows sit in one box per project, show the slug and their status.
+func TestProjectBoxes(t *testing.T) {
+	setTheme(dragon)
+	items := []list.Item{
+		item{p: plan.Plan{Title: "One", Slug: "one", Rel: "web/one.md", Project: "web", Status: "active"}, byProject: true},
+		item{p: plan.Plan{Title: "Two", Slug: "two", Rel: "web/two.md", Project: "web", Status: "draft"}, byProject: true},
+		item{p: plan.Plan{Title: "Three", Slug: "three", Rel: "api/three.md", Project: "api", Status: "ready"}, byProject: true},
+	}
+	l := list.New(items, listDelegate(), 80, 30)
+	body := ansi.Strip(listBody(l, dragon.itemStyles(true), 0, 80, 30))
+	for _, want := range []string{"╭─ WEB 2 ", "╭─ API 1 ", "│ one    active ", "│ two    draft  ", "│ three  ready  "} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in\n%s", want, body)
+		}
+	}
+	if w := fitWidth(items); strings.Contains(ansi.Strip(listBody(l, dragon.itemStyles(true), 0, w, 30)), "…") {
+		t.Errorf("fitWidth %d cuts a row", w)
 	}
 }

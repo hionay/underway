@@ -79,22 +79,34 @@ func section(status string) int {
 }
 
 // rank returns ps sorted by status section, then plans that need you first, then most recently
-// touched, then Rel.
-func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]string) []plan.Plan {
+// touched, then Rel. byProject puts the plans in project groups first: projects with a plan
+// that needs you, then the most recently touched, then by name.
+func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]string, byProject bool) []plan.Plan {
 	out := slices.Clone(ps)
 	needs := make(map[string]bool, len(out))
+	projNeeds, newest := map[string]bool{}, map[string]time.Time{}
 	for _, p := range out {
 		needs[p.Rel] = need(p, states, status, ended) != ""
+		projNeeds[p.Project] = projNeeds[p.Project] || needs[p.Rel]
+		if p.Touched.After(newest[p.Project]) {
+			newest[p.Project] = p.Touched
+		}
 	}
 	slices.SortStableFunc(out, func(a, b plan.Plan) int {
+		if byProject && a.Project != b.Project {
+			if c := trueFirst(projNeeds[a.Project], projNeeds[b.Project]); c != 0 {
+				return c
+			}
+			if c := newest[b.Project].Compare(newest[a.Project]); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Project, b.Project)
+		}
 		if c := section(a.Status) - section(b.Status); c != 0 {
 			return c
 		}
-		if na, nb := needs[a.Rel], needs[b.Rel]; na != nb {
-			if na {
-				return -1
-			}
-			return 1
+		if c := trueFirst(needs[a.Rel], needs[b.Rel]); c != 0 {
+			return c
 		}
 		if c := b.Touched.Compare(a.Touched); c != 0 {
 			return c
@@ -102,6 +114,33 @@ func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]st
 		return strings.Compare(a.Rel, b.Rel)
 	})
 	return out
+}
+
+// trueFirst orders true before false.
+func trueFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
+}
+
+// group is the box a row sits in: its project in the by-project view, else its status.
+func (i item) group() string {
+	if i.byProject {
+		return i.p.Project
+	}
+	return i.p.Status
+}
+
+// path is a row's path column: the slug in the by-project view, where the box names the project.
+func (i item) path() string {
+	if i.byProject {
+		return i.p.Slug
+	}
+	return strings.TrimSuffix(i.p.Rel, ".md")
 }
 
 // prMarks is the PRs' part of a list row: a short ref and a colored state mark, plus CI and
@@ -172,7 +211,7 @@ type rowSpan struct {
 // from the row above), two lines, and one for the box bottom it closes. With sections off the
 // rows are one box.
 func spans(items []list.Item, sections bool) []rowSpan {
-	status := func(i int) string { return items[i].(item).p.Status }
+	status := func(i int) string { return items[i].(item).group() }
 	sp := make([]rowSpan, len(items))
 	line := 0
 	for i := range items {
@@ -205,7 +244,7 @@ func scroll(sp []rowSpan, sel, top, h int) int {
 	return min(max(top, 0), max(0, total-h))
 }
 
-// listBody draws the visible rows of l as status boxes, at most h lines from line top (moved
+// listBody draws the visible rows of l as status or project boxes, at most h lines from line top (moved
 // as far as needed to keep the selected row on screen), w wide. Each row is its title with why it
 // needs you on the right, then path, date and PRs in columns shared by every row.
 func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
@@ -224,13 +263,13 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	top = scroll(sp, l.Index(), top, h)
 	inner := w - 4 // "│ " and " │"
 
-	pathW, now := min(pathCol(items), (w-2)*40/100), time.Now()
+	pathW, stW, now := min(pathCol(items), (w-2)*40/100), statusCol(items), time.Now()
 
 	frame := lipgloss.NewStyle().Foreground(rs.NormalDesc.GetForeground())
-	boxTop := func(status string) string {
+	boxTop := func(group string) string {
 		label := ""
 		if sections {
-			label = sectionLabel(items, status, w-3)
+			label = sectionLabel(items, group, w-3)
 		}
 		return frame.Render("╭─") + label + frame.Render(strings.Repeat("─", max(0, w-3-ansi.StringWidth(label)))+"╮")
 	}
@@ -266,8 +305,12 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 			head += strings.Repeat(" ", max(2, inner-ansi.StringWidth(head)-ansi.StringWidth(tag))) + needStyle[tag].Bold(true).Render(tag)
 		}
 
-		path := ansi.Truncate(strings.TrimSuffix(x.p.Rel, ".md"), pathW, "…")
-		meta := faint.Render(path + strings.Repeat(" ", pathW-ansi.StringWidth(path)) + "  " + fmt.Sprintf("%*s", dateW, ago(x.p.Touched, now)))
+		path := ansi.Truncate(x.path(), pathW, "…")
+		meta := faint.Render(path + strings.Repeat(" ", pathW-ansi.StringWidth(path)))
+		if stW > 0 { // the box no longer says the status
+			meta += "  " + styleOf(x.p.Status).Render(fmt.Sprintf("%-*s", stW, x.p.Status))
+		}
+		meta += faint.Render("  " + fmt.Sprintf("%*s", dateW, ago(x.p.Touched, now)))
 		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += "  " + prs
 		}
@@ -283,7 +326,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 
 		var rows []string
 		if r.opens {
-			rows = append(rows, boxTop(x.p.Status))
+			rows = append(rows, boxTop(x.group()))
 		} else {
 			rows = append(rows, frame.Render("│"+strings.Repeat(" ", w-2)+"│"))
 		}
@@ -304,7 +347,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	if top > 0 && h > 1 {
 		i := slices.IndexFunc(sp, func(r rowSpan) bool { return top >= r.start && top < r.end })
 		if r := sp[i]; !(top == r.start && r.opens) && !(top == r.end-1 && r.closes) {
-			out[0] = boxTop(items[i].(item).p.Status)
+			out[0] = boxTop(items[i].(item).group())
 		}
 	}
 	return strings.Join(out, "\n")
@@ -316,9 +359,19 @@ const dateW = 8
 // pathCol is the widest path among items.
 func pathCol(items []list.Item) (pathW int) {
 	for _, it := range items {
-		pathW = max(pathW, ansi.StringWidth(strings.TrimSuffix(it.(item).p.Rel, ".md")))
+		pathW = max(pathW, ansi.StringWidth(it.(item).path()))
 	}
 	return pathW
+}
+
+// statusCol is the widest status among items in the by-project view, else 0: no status column.
+func statusCol(items []list.Item) (w int) {
+	for _, it := range items {
+		if x := it.(item); x.byProject {
+			w = max(w, ansi.StringWidth(x.p.Status))
+		}
+	}
+	return w
 }
 
 // ago is how long before now t was, in calendar days: "today", "3d ago", "5w ago", "4mo ago",
@@ -367,7 +420,7 @@ func rowPRs(p plan.Plan, states map[string]ghpr.PR) string {
 
 // fitWidth is the box width at which listBody truncates none of the items' rows.
 func fitWidth(items []list.Item) int {
-	pathW := pathCol(items)
+	pathW, stW := pathCol(items), statusCol(items)
 	w := (pathW*100+39)/40 + 2 // listBody caps the path column at 40% of w-2
 	for _, it := range items {
 		x := it.(item)
@@ -376,6 +429,9 @@ func fitWidth(items []list.Item) int {
 			head += 2 + ansi.StringWidth(tag)
 		}
 		meta := pathW + 2 + dateW
+		if stW > 0 {
+			meta += 2 + stW
+		}
 		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += 2 + ansi.StringWidth(prs)
 		}
@@ -387,17 +443,24 @@ func fitWidth(items []list.Item) int {
 	return w
 }
 
-// sectionLabel is a section box's title: the status and how many plans have it, cut to max.
-func sectionLabel(items []list.Item, status string, max int) string {
-	n := 0
+// sectionLabel is a box's title: its status or project and how many plans are in it, cut to max.
+func sectionLabel(items []list.Item, group string, max int) string {
+	n, st := 0, styleOf(group)
 	for _, it := range items {
-		if it.(item).p.Status == status {
+		if x := it.(item); x.group() == group {
 			n++
+			if x.byProject {
+				st = accent
+			}
 		}
 	}
-	st, ok := statusStyle[status]
-	if !ok {
-		st = faint
+	return st.Bold(true).Render(ansi.Truncate(fmt.Sprintf(" %s %d ", strings.ToUpper(group), n), max, ""))
+}
+
+// styleOf is a status's colour, faint for statuses without one.
+func styleOf(status string) lipgloss.Style {
+	if st, ok := statusStyle[status]; ok {
+		return st
 	}
-	return st.Bold(true).Render(ansi.Truncate(fmt.Sprintf(" %s %d ", strings.ToUpper(status), n), max, ""))
+	return faint
 }
