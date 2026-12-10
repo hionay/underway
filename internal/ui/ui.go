@@ -183,8 +183,9 @@ type Model struct {
 	tailG  int    // bumped when the detail view closes so a running tail loop stops
 	tailOn bool   // a tail loop is running for the open detail view
 
-	closing *closing        // non-nil while the close checklist is open
-	handing map[string]bool // pane labels with a handover waiting for its Log line
+	closing *closing          // non-nil while the close checklist is open
+	handing map[string]bool   // pane labels with a handover waiting for its Log line
+	tags    map[string]string // plan Rel -> last need tag; absent until its PRs are all fetched, see notify
 
 	height    int       // the terminal's, from the last WindowSizeMsg
 	footer    string    // under the list, wrapped to its width: confirm prompt, result or error
@@ -219,7 +220,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, stamp: plan.Stamp(root),
 		agent: config.Claude, baseTitle: l.Title}
 }
 
@@ -305,11 +306,41 @@ func (m *Model) debrief(panes map[string]string) {
 	}
 }
 
-// setRows ranks the loaded plans into the list, keeping the cursor on the same plan.
+// alertTags are the needs worth a notification; "run" is your own doing and "fix front matter" is visible at once.
+var alertTags = map[string]bool{"agent asks": true, "ci failed": true, "changes requested": true, "no log line": true, "close": true}
+
+// notify sends one OSC 9 per plan whose tag changed into an alert tag. A plan's first tag is
+// a silent baseline, and so is any tag computed while a PR state is still unfetched, or the
+// first fetch after startup would alert every failing plan.
+func (m *Model) notify() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, p := range m.plans {
+		if slices.ContainsFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == pending }) {
+			delete(m.tags, p.Rel)
+			continue
+		}
+		if slices.ContainsFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == ghpr.Unknown }) {
+			continue // a gh blip must not clear the tag, or the same failure alerts again on the next good poll
+		}
+		tag := need(p, m.states, m.status, m.ended)
+		if old, seen := m.tags[p.Rel]; seen && tag != old && alertTags[tag] {
+			cmds = append(cmds, tea.Raw(ansi.Notify("plandeck: "+p.Project+"/"+p.Slug+": "+tag)))
+		}
+		m.tags[p.Rel] = tag
+	}
+	return tea.Batch(cmds...)
+}
+
+// setRows reorders the list, after checking every plan for a new need: a tag can change without the order changing.
+func (m *Model) setRows(force bool) tea.Cmd {
+	return tea.Batch(m.notify(), m.reorder(force))
+}
+
+// reorder ranks the loaded plans into the list, keeping the cursor on the same plan.
 // While a filter is active the order is kept: rows moving under the cursor while you
 // type a filter would be worse than a stale order. Forced, it still updates the rows'
 // contents in place then; unforced, it does nothing then or when the order is unchanged.
-func (m *Model) setRows(force bool) tea.Cmd {
+func (m *Model) reorder(force bool) tea.Cmd {
 	rows := rank(m.plans, m.states, m.status, m.ended)
 	cur := m.list.Items()
 	if m.list.FilterState() != list.Unfiltered {
