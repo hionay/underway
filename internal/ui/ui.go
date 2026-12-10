@@ -209,7 +209,7 @@ type Model struct {
 	title     string                 // the open form's heading
 	submit    func(m *Model) tea.Cmd
 
-	StaleSkills bool // set by main at startup: an installed skill is missing or differs from plandeck's
+	StaleSkills bool // set by main at startup: a skill plandeck's actions call is not installed
 
 	agent string // agent for new-pane actions, switched with tab; never saved
 }

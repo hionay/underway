@@ -40,7 +40,7 @@ func mainErr(args []string) error {
 		}
 		m := ui.New(cfg, r)
 		if dir, derr := skills.Dir(); derr == nil {
-			m.StaleSkills = skills.Outdated(skills.FS, dir)
+			m.StaleSkills = skills.AnyMissing(skills.FS, dir)
 		}
 		_, err = tea.NewProgram(m).Run()
 		fmt.Print(ansi.ResetModeLightDark) // else the shell gets theme reports as typed text

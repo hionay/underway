@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -62,7 +63,7 @@ func Check(src fs.FS, dest string) ([]Skill, error) {
 		case errors.Is(err, fs.ErrNotExist):
 			s.State = Missing
 			if _, lerr := os.Lstat(s.Path); lerr == nil { // a dangling symlink: writing would fail or land elsewhere
-				s.Err = err
+				s.Err = fmt.Errorf("%s is a dangling symlink", s.Path)
 			}
 		case err != nil:
 			s.Err = err
@@ -76,14 +77,15 @@ func Check(src fs.FS, dest string) ([]Skill, error) {
 	return out, nil
 }
 
-// Outdated reports whether any skill is missing or differs from plandeck's copy.
-func Outdated(src fs.FS, dest string) bool {
+// AnyMissing reports whether a skill is not installed. A differing one is not counted:
+// it may be the user's own edit, and only -f could clear the hint. Errors count as no.
+func AnyMissing(src fs.FS, dest string) bool {
 	ss, err := Check(src, dest)
 	if err != nil {
 		return false
 	}
 	for _, s := range ss {
-		if s.State != Same && s.Err == nil {
+		if s.State == Missing && s.Err == nil {
 			return true
 		}
 	}

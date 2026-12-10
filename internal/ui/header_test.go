@@ -133,7 +133,7 @@ func TestHeaderStaleSkills(t *testing.T) {
 		t.Error("hint shown without stale skills")
 	}
 	m.StaleSkills = true
-	if got := ansi.Strip(m.header(120, "")); !strings.Contains(got, "skills out of date: plandeck install-skills") {
+	if got := ansi.Strip(m.header(120, "")); !strings.Contains(got, "skills missing: plandeck install-skills") {
 		t.Errorf("header: %q", got)
 	}
 }

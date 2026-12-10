@@ -133,7 +133,7 @@ func (m Model) header(w int, crumb string) string {
 		parts = append(parts, m.agent)
 	}
 	if m.StaleSkills {
-		parts = append(parts, "skills out of date: plandeck install-skills")
+		parts = append(parts, "skills missing: plandeck install-skills")
 	}
 	right := faint.Render(strings.Join(parts, " · "))
 	if m.retro {

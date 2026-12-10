@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/hionay/plandeck/internal/config"
@@ -52,8 +53,12 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 	}
 	report("skills", serr, "plandeck install-skills (add -f to overwrite your edits)")
 
-	_, err = config.Load(cfgPath)
-	report("config", err, "fix the TOML in "+cfgPath)
+	if _, err = os.Stat(cfgPath); errors.Is(err, fs.ErrNotExist) { // Load would create it; a check must not
+		fmt.Fprintf(w, "ok    config: none yet, plandeck writes %s on first run\n", cfgPath)
+	} else {
+		_, err = config.Load(cfgPath)
+		report("config", err, "fix the TOML in "+cfgPath)
+	}
 	if failed > 0 {
 		return fmt.Errorf("%d check(s) failed", failed)
 	}
