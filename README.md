@@ -10,10 +10,11 @@ plandeck is a terminal app for working with Claude Code from plans. Each piece o
 
 ```sh
 go install github.com/hionay/plandeck/cmd/plandeck@latest
+plandeck install-skills
 plandeck
 ```
 
-You need macOS, Rex for panes, `claude` with the `plan-write`, `plan-retro` and `steward` skills, `gh` logged in, and `git`. Outside Rex, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`.
+You need macOS, Rex for panes, `claude`, `gh` logged in, and `git`. `install-skills` copies the skills plandeck's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument. `/plan-write` uses the superpowers plugin's brainstorming and writing-plans skills when you have them. Outside Rex, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`.
 
 Keep it running in a pinned Rex tab. The first time you launch something for a project, plandeck asks for the project's checkout and remembers it.
 
@@ -43,7 +44,7 @@ The files and GitHub are the only state. Edits show up within a few seconds; ope
 1. **`n` capture.** Pick a project, type a slug, a title and an optional idea for `## Why`. You get a draft.
 2. **`w` write.** Claude runs `/plan-write` in a new pane and asks what it needs. `e` opens the file in `$EDITOR`.
 3. **`r` approve.** Only you mark a plan ready, done or dropped.
-4. **`g` run.** plandeck checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` in a pane labelled `<project>/<slug>`, or continues if the worktree exists. `G` runs it in the background.
+4. **`g` run.** plandeck checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists. `G` runs it in the background.
 5. **`enter` watch.** The detail view shows the plan, its PRs, the last Log lines and a live tail of the pane. `a` jumps into the pane.
 6. **`s` / `v` shepherd.** `s` sends `/steward` so the agent watches CI and review until merge. `v` starts a separate review pass.
 7. **`h` hand over.** When context runs long, the agent writes a Log line and stops; plandeck starts a fresh pane that continues from it.
@@ -66,11 +67,7 @@ Plans that need you come first, then the most recently touched. The tag on the r
 
 A plan that turns `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` sends a terminal notification. PRs show `●` open, `✓` merged, `✕` closed, plus `✗ci` / `…ci` and `changes` / `approved` on open ones. `▶ pane` means the agent's pane is open. A PR written as `owner/repo#n` is looked up in that repo. If `gh` fails, the last known state stays and the header shows its age.
 
-To let agents ask, add this to your CLAUDE.md:
-
-```
-Stuck on a decision only I can make: add `- YYYY-MM-DD ASK: <question>` to the plan's Log and stop. After I answer, add a Log line with the answer before going on.
-```
+`/plan-implement` tells the agent to write that line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
 
 ## Keys
 
@@ -111,7 +108,7 @@ prompt = "Run the tests for {path} and fix what fails."
 api = "~/src/api"
 ```
 
-`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan. An action on `w`, `s`, `v` or `m` replaces the built-in one; `j k l f q / ? n e r d x u g G a R A c h p` are taken. New-pane actions accept `effort` and `model`.
+`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` replaces the built-in one; `j k l f q / ? n e r d x u g G a R A c h p` are taken. New-pane actions accept `effort` and `model`.
 
 To run new-pane actions with another agent CLI, define it and give each action a prompt for it. `tab` switches agents and the header shows any agent other than Claude; each start of the app begins on Claude.
 
@@ -135,6 +132,7 @@ Under another agent, actions without a prompt for it are refused, and so are `g`
 ```sh
 plandeck ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
 plandeck new <slug> [title...]   # create a draft, print its path
+plandeck install-skills [-f]     # install or update the skills
 ```
 
 `new` takes the project from the checkout's folder name and `repo` from `origin`, so it works from any worktree. Outside a git repo it uses the current folder's name and leaves `repo` empty.

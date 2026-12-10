@@ -282,7 +282,7 @@ func TestHandover(t *testing.T) {
 		"rex block ls --json",
 		"rex block send -b block:9 --submit -- Handover: add one line to the ## Log of " + p.Path + " with what is done and what is left, then stop. A fresh session continues from that line.",
 		"rex block close block:9",
-		"rex split --cwd " + wt + " --label proj/s --json -- sh -c " + hold + " sh claude continue " + p.Path + " from its last Log line",
+		"rex split --cwd " + wt + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + p.Path,
 	}
 	if got := r.Calls(); !slices.Equal(got, want) {
 		t.Errorf("calls\n%q\nwant\n%q", got, want)

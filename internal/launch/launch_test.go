@@ -47,10 +47,10 @@ func TestArgv(t *testing.T) {
 		t    Target
 		want string
 	}{
-		{Run(p, co, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude implement " + path + " -w s"},
-		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude implement " + path + " -w s --model sonnet"},
-		{Run(p, co, true, nil), "(" + co + ") claude --bg -w s implement " + path},
-		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write s"},
+		{Run(p, co, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s"},
+		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s --model sonnet"},
+		{Run(p, co, true, nil), "(" + co + ") claude --bg -w s /plan-implement " + path},
+		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write " + path},
 		{act(review, agy), "rex split --cwd " + co + " --label proj/s:review@agy --json -- sh -c " + hold + " sh env X=1 agy -i --effort high a " + path},
 		{act(review, claude), "rex split --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --effort high --model opus c " + path},
 	} {
@@ -67,7 +67,7 @@ func TestArgv(t *testing.T) {
 	}
 
 	// Argv elements, not just the joined line: the prompt is one argument.
-	if got := Run(p, co, false, nil).Argv; !slices.Equal(got, []string{"claude", "implement " + path, "-w", "s"}) {
+	if got := Run(p, co, false, nil).Argv; !slices.Equal(got, []string{"claude", "/plan-implement " + path, "-w", "s"}) {
 		t.Errorf("fresh argv %q", got)
 	}
 
@@ -76,7 +76,7 @@ func TestArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := Run(p, co, false, nil)
-	if c.Dir != wt || !slices.Equal(c.Argv, []string{"claude", "continue " + path + " from its last Log line"}) {
+	if c.Dir != wt || !slices.Equal(c.Argv, []string{"claude", "/plan-implement " + path}) {
 		t.Errorf("continue: dir %s argv %q", c.Dir, c.Argv)
 	}
 	if a := act(config.Defaults[0], claude); a.Dir != wt {
@@ -84,6 +84,9 @@ func TestArgv(t *testing.T) {
 	}
 	if _, err := Action(config.Defaults[0], agy, p, co); err == nil || err.Error() != "write has no agy prompt · tab switches back to claude" {
 		t.Errorf("no agy prompt: %v", err)
+	}
+	if got := Prompt(config.Action{Prompt: "/plan-retro {plans}"}, p); got != "/plan-retro /plans" {
+		t.Errorf("{plans}: %q", got)
 	}
 }
 
