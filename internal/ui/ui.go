@@ -166,7 +166,7 @@ type Model struct {
 	list   list.Model
 	pal    *palette    // nil until the terminal reports its background
 	light  bool        // the terminal reported a light background
-	md     mdCache     // the last Glamour render, see renderMarkdown
+	md     *mdCache    // the last Glamour render, see renderMarkdown; a pointer so View keeps it
 	plans  []plan.Plan // the last loaded list, unsorted
 	status map[string]string
 	states map[string]ghpr.PR
@@ -225,7 +225,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
 	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, stamp: plan.Stamp(root),
-		agent: config.Claude, rs: dragon.itemStyles(true), retro: time.Now().Day() == 1}
+		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
 func (m Model) Init() tea.Cmd {
@@ -392,7 +392,7 @@ func (m *Model) fit() {
 	if m.height == 0 {
 		return
 	}
-	m.list.SetSize(m.listWidth(), max(1, m.height-2))
+	m.list.SetSize(m.contentWidth(), max(1, m.height-2))
 }
 
 // Update runs update, then keeps the selected row on screen.
@@ -410,7 +410,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fit()
 		m.renderHelp()
 		if m.detail != nil {
-			m.detail.SetWidth(m.listWidth())
+			m.detail.SetWidth(m.contentWidth())
 			m.detail.SetHeight(max(1, m.height-2))
 			m.renderDetail()
 		}
@@ -642,7 +642,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !sel {
 				return m, nil
 			}
-			vp := viewport.New(viewport.WithWidth(m.listWidth()), viewport.WithHeight(max(1, m.height-2)))
+			vp := viewport.New(viewport.WithWidth(m.contentWidth()), viewport.WithHeight(max(1, m.height-2)))
 			// u, d and h are plan keys here: keep only their ctrl and arrow forms
 			vp.KeyMap.HalfPageUp.SetKeys("ctrl+u")
 			vp.KeyMap.HalfPageDown.SetKeys("ctrl+d")
@@ -1110,7 +1110,7 @@ func (m *Model) renderMarkdown(md string, w int) string {
 	if m.pal == nil { // background unknown: either Glamour style could be unreadable, so stay plain
 		return lipgloss.NewStyle().Width(w).Render(md)
 	}
-	if c := m.md; c.in == md && c.w == w && c.light == m.light && c.out != "" {
+	if c := m.md; c != nil && c.in == md && c.w == w && c.light == m.light && c.out != "" {
 		return c.out
 	}
 	s := styles.DarkStyleConfig
@@ -1133,7 +1133,9 @@ func (m *Model) renderMarkdown(md string, w int) string {
 		return lipgloss.NewStyle().Width(w).Render(md)
 	}
 	out = strings.Trim(out, "\n") // not TrimSpace: Glamour pads lines with spaces
-	m.md = mdCache{in: md, w: w, light: m.light, out: out}
+	if m.md != nil {
+		*m.md = mdCache{in: md, w: w, light: m.light, out: out}
+	}
 	return out
 }
 
@@ -1147,7 +1149,7 @@ func (m Model) View() tea.View {
 	case m.help != nil:
 		s = m.helpScreen()
 	case m.detail != nil:
-		w := m.listWidth()
+		w := m.contentWidth()
 		f := m.footerLines(w, hintLine(m.hints(m.cur)), "esc back · ? help")
 		bodyH := max(1, m.height-1-lipgloss.Height(f))
 		d := *m.detail // a copy, shortened for a wrapped footer
