@@ -49,7 +49,7 @@ The files and GitHub are the only state. Edits show up within a few seconds; ope
 7. **`h` hand over.** When context runs long, the agent writes a Log line and stops; plandeck starts a fresh pane that continues from it.
 8. **`c` close.** Once every PR is merged, a checklist marks the plan done, removes the worktree and branch, and closes the pane. It shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 
-On the 1st of the month the header says `retro due · m`.
+On the 1st of the month the header says `m retro due`.
 
 ## Reading the list
 
