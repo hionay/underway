@@ -480,7 +480,7 @@ func TestDetailFrame(t *testing.T) {
 		t.Errorf("footer %q", last)
 	}
 	tm, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
-	for _, l := range strings.Split(tm.(Model).View().Content, "\n") {
+	for l := range strings.SplitSeq(tm.(Model).View().Content, "\n") {
 		if w := lipgloss.Width(l); w > 40 {
 			t.Errorf("line is %d wide: %q", w, ansi.Strip(l))
 		}
@@ -813,7 +813,7 @@ func TestViewWidths(t *testing.T) {
 		m, _ = press(m, "tab")
 		check := func(name string, m Model) {
 			t.Helper()
-			for _, l := range strings.Split(m.View().Content, "\n") {
+			for l := range strings.SplitSeq(m.View().Content, "\n") {
 				if got := lipgloss.Width(l); got > w {
 					t.Errorf("%s at %d: line is %d wide: %q", name, w, got, ansi.Strip(l))
 				}
@@ -844,7 +844,7 @@ func TestSplitPreview(t *testing.T) {
 	}
 	right := func(m Model) string {
 		var out []string
-		for _, l := range strings.Split(m.View().Content, "\n") {
+		for l := range strings.SplitSeq(m.View().Content, "\n") {
 			out = append(out, strings.TrimSpace(ansi.Strip(ansi.Cut(l, 2+lw+3, 160))))
 		}
 		return strings.Join(out, "\n")
@@ -880,7 +880,7 @@ func TestSplitPreview(t *testing.T) {
 	if m.listWidth() != 116 {
 		t.Fatalf("listWidth %d at 120, want 116", m.listWidth())
 	}
-	for _, l := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+	for l := range strings.SplitSeq(ansi.Strip(m.View().Content), "\n") {
 		if strings.Contains(l, "│ ") && strings.Contains(ansi.Cut(l, 2+116+1, 2+116+2), "│") {
 			t.Errorf("split divider below the threshold: %q", l)
 		}
