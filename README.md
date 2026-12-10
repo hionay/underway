@@ -133,7 +133,10 @@ Under another agent, actions without a prompt for it are refused, and so are `g`
 plandeck ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
 plandeck new <slug> [title...]   # create a draft, print its path
 plandeck install-skills [-f]     # install or update the skills
+plandeck doctor                  # check git, gh, claude, rex, the skills and the config; exits 1 on a failure
 ```
+
+The TUI also checks for missing skills at startup and shows `skills missing: plandeck install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
 
 `new` takes the project from the checkout's folder name and `repo` from `origin`, so it works from any worktree. Outside a git repo it uses the current folder's name and leaves `repo` empty.
 

@@ -1,29 +1,19 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-)
 
-// skillsDir is where Claude Code reads user skills.
-func skillsDir() (string, error) {
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		return filepath.Join(d, "skills"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".claude", "skills"), nil
-}
+	"github.com/hionay/plandeck/skills"
+)
 
 // installSkills copies each <name>/SKILL.md in src to dest. A file that exists
 // and differs is kept unless -f: it may be the user's own edit, or a symlink into dotfiles.
+// Every target is read before the first write, so an unreadable one fails the command with nothing written.
 func installSkills(w io.Writer, src fs.FS, dest string, args []string) error {
 	force := false
 	for _, a := range args {
@@ -32,36 +22,33 @@ func installSkills(w io.Writer, src fs.FS, dest string, args []string) error {
 		}
 		force = true
 	}
-	files, err := fs.Glob(src, "*/SKILL.md")
+	ss, err := skills.Check(src, dest)
 	if err != nil {
 		return err
 	}
-	kept := 0
-	for _, f := range files {
-		b, err := fs.ReadFile(src, f)
-		if err != nil {
-			return err
+	for _, s := range ss {
+		if s.Err != nil {
+			return s.Err
 		}
-		path := filepath.Join(dest, filepath.FromSlash(f))
-		old, err := os.ReadFile(path)
+	}
+	kept := 0
+	for _, s := range ss {
 		switch {
-		case err == nil && bytes.Equal(old, b):
-			fmt.Fprintln(w, "same ", path)
+		case s.State == skills.Same:
+			fmt.Fprintln(w, "same ", s.Path)
 			continue
-		case err == nil && !force:
-			fmt.Fprintln(w, "kept ", path, "(yours differs)")
+		case s.State == skills.Differs && !force:
+			fmt.Fprintln(w, "kept ", s.Path, "(yours differs)")
 			kept++
 			continue
-		case err != nil && !errors.Is(err, fs.ErrNotExist):
+		}
+		if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := os.WriteFile(s.Path, s.Data, 0o644); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, b, 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintln(w, "wrote", path)
+		fmt.Fprintln(w, "wrote", s.Path)
 	}
 	if kept > 0 {
 		return fmt.Errorf("kept %d skill(s) that differ from plandeck's; -f overwrites them", kept)

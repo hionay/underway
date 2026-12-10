@@ -125,3 +125,15 @@ func TestHeaderNeedsYou(t *testing.T) {
 		t.Errorf("header %q shows a need count at 0", got)
 	}
 }
+
+func TestHeaderStaleSkills(t *testing.T) {
+	_, cfg := setup(t)
+	m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	if strings.Contains(ansi.Strip(m.header(120, "")), "install-skills") {
+		t.Error("hint shown without stale skills")
+	}
+	m.StaleSkills = true
+	if got := ansi.Strip(m.header(120, "")); !strings.Contains(got, "skills missing: plandeck install-skills") {
+		t.Errorf("header: %q", got)
+	}
+}

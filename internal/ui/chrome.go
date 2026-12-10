@@ -132,6 +132,9 @@ func (m Model) header(w int, crumb string) string {
 	if m.agent != "" && m.agent != "claude" {
 		parts = append(parts, m.agent)
 	}
+	if m.StaleSkills {
+		parts = append(parts, "skills missing: plandeck install-skills")
+	}
 	right := faint.Render(strings.Join(parts, " · "))
 	if m.retro {
 		if len(parts) > 0 {

@@ -55,6 +55,36 @@ func TestInstallSkills(t *testing.T) {
 	}
 }
 
+func TestSkillsDir(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "/x/cfg")
+	if got, _ := skills.Dir(); got != "/x/cfg/skills" {
+		t.Errorf("with CLAUDE_CONFIG_DIR: %q", got)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("HOME", "/x/home")
+	if got, _ := skills.Dir(); got != "/x/home/.claude/skills" {
+		t.Errorf("without: %q", got)
+	}
+}
+
+// A dangling symlink fails the command before any skill is written.
+func TestInstallSkillsChecksFirst(t *testing.T) {
+	src := fstest.MapFS{"a/SKILL.md": {Data: []byte("a")}, "b/SKILL.md": {Data: []byte("b")}}
+	dest := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dest, "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dest, "nowhere"), filepath.Join(dest, "b", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := installSkills(io.Discard, src, dest, []string{"-f"}); err == nil {
+		t.Fatal("want an error for the dangling symlink")
+	}
+	if _, err := os.Stat(filepath.Join(dest, "a", "SKILL.md")); err == nil {
+		t.Error("a was written before the check failed")
+	}
+}
+
 // The actions' default prompts call these skills; each must be embedded.
 func TestEmbeddedSkills(t *testing.T) {
 	for _, name := range []string{"plan-implement", "plan-write", "plan-retro"} {
