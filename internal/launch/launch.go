@@ -150,7 +150,7 @@ func Send(ctx context.Context, r run.Runner, a config.Action, p plan.Plan) error
 // pane is the id of the pane labelled label; what names the caller in errors.
 func pane(ctx context.Context, r run.Runner, what, label string) (string, error) {
 	if !panes.Available() {
-		return "", errors.New(what + " needs Rex: it sends into the plan's pane")
+		return "", errors.New(what + " needs Rex or tmux: it sends into the plan's pane")
 	}
 	ids, err := panes.Blocks(ctx, r)
 	if err != nil {

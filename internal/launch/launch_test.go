@@ -27,6 +27,7 @@ func fake(blocks string) *run.Fake {
 }
 
 func TestArgv(t *testing.T) {
+	t.Setenv("REX_BLOCK", "block:me")
 	co := t.TempDir()
 	p := plan.Plan{Project: "proj", Slug: "s", Path: path}
 	r := fake("")
