@@ -65,11 +65,16 @@ type Config struct {
 	Projects map[string]string `toml:"projects"` // project name -> main checkout
 	Actions  []Action          `toml:"actions"`
 	Agents   map[string]Agent  `toml:"agents"`
+	AutoRun  int               `toml:"auto_run"` // most plan panes auto-run fills; 0 is off
 	path     string
 }
 
 const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
 # plans_dir = "~/plans"
+
+# Start ready plans whose blockers are done and that have no worktree yet, in panes,
+# while plandeck is open in Rex or tmux, up to this many plan panes. 0 is off.
+# auto_run = 2
 
 # Project name = main checkout. The app fills this in the first time you launch for a project.
 [projects]
@@ -119,6 +124,9 @@ func Load(path string) (*Config, error) {
 	c := &Config{path: path}
 	if _, err := toml.Decode(string(b), c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if c.AutoRun < 0 {
+		return nil, fmt.Errorf("%s: auto_run must be 0 (off) or more", path)
 	}
 	if c.Projects == nil {
 		c.Projects = map[string]string{}

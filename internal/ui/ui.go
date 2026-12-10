@@ -118,6 +118,12 @@ type argsMsg struct {
 
 type startMsg struct{ t launch.Target }
 
+// autoMsg reports an auto-run attempt; an empty p means nothing was started or tried.
+type autoMsg struct {
+	p   plan.Plan
+	err error
+}
+
 // stepsMsg opens the close checklist.
 type stepsMsg struct {
 	p     plan.Plan
@@ -213,6 +219,9 @@ type Model struct {
 	StaleSkills bool // set by main at startup: a skill plandeck's actions call is not installed
 
 	agent string // agent for new-pane actions, switched with tab; never saved
+
+	autoBusy bool            // an auto-run start is in flight
+	autoSkip map[string]bool // plan Rel -> its auto-run check or start failed; skipped until restart
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
@@ -235,7 +244,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
 		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
@@ -256,6 +265,38 @@ func (m Model) load() tea.Cmd {
 	return func() tea.Msg {
 		ps, err := plan.List(root, "*", all)
 		return plansMsg{gen, ps, err}
+	}
+}
+
+// autoRun starts the next ready, unblocked plan under claude in a pane, see launch.Next;
+// nil when auto-run is off, outside Rex and tmux, or while a start is in flight.
+func (m *Model) autoRun() tea.Cmd {
+	if m.cfg.AutoRun == 0 || m.autoBusy || !panes.Available() {
+		return nil
+	}
+	m.autoBusy = true
+	// copies: the Cmd runs off the Update goroutine
+	root, r, limit, ag := m.root, m.r, m.cfg.AutoRun, m.cfg.Agents[config.Claude]
+	cos, skip := maps.Clone(m.cfg.Projects), maps.Clone(m.autoSkip)
+	return func() tea.Msg {
+		ctx := context.Background()
+		all, err := plan.List(root, "*", true) // done blockers must be visible
+		if err != nil {
+			return autoMsg{err: err}
+		}
+		ids, err := panes.Blocks(ctx, r)
+		if err != nil {
+			return autoMsg{} // quiet, like the pane poll
+		}
+		p, co, ok := launch.Next(all, ids, cos, limit, skip)
+		if !ok {
+			return autoMsg{}
+		}
+		if err := launch.Check(ctx, r, root, p, co); err != nil {
+			return autoMsg{p, err}
+		}
+		_, err = launch.Start(ctx, r, launch.Run(p, co, ag, false, nil))
+		return autoMsg{p, err}
 	}
 }
 
@@ -497,7 +538,26 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			cmds = append(cmds, m.blocks(m.gen, true)) // a pane can close with no plan change
 		}
+		cmds = append(cmds, m.autoRun())
 		return m, tea.Batch(cmds...)
+
+	case autoMsg:
+		m.autoBusy = false
+		label := msg.p.Project + "/" + msg.p.Slug
+		switch {
+		case msg.p.Rel == "":
+			if msg.err != nil {
+				m.footer = "error: " + msg.err.Error()
+			}
+			return m, nil
+		case msg.err != nil:
+			m.autoSkip[msg.p.Rel] = true
+			m.footer = "auto-run skipped " + label + ": " + msg.err.Error()
+			return m, nil
+		}
+		m.footer = "auto-started " + label
+		m.gen++
+		return m, tea.Batch(m.load(), tea.Raw(ansi.Notify("plandeck: "+label+": auto-started")))
 
 	case prTickMsg:
 		return m, tea.Batch(prTicker(), m.refetch(false))

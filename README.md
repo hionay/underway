@@ -97,6 +97,7 @@ Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d
 
 ```toml
 plans_dir = "~/plans"       # PLANS_DIR wins
+auto_run = 2                # start ready plans on their own; 0 is off
 
 [[actions]]
 key = "t"
@@ -109,6 +110,8 @@ api = "~/src/api"
 ```
 
 `agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` replaces the built-in one; `j k l f q / ? n e r d x u g G a R A c h p` are taken. New-pane actions accept `effort` and `model`.
+
+With `auto_run` set, plandeck open in Rex or tmux starts Claude in a pane for each `ready` plan whose blockers are done, that has a saved checkout and no worktree yet, while fewer than that many plan panes are open. It starts at most one plan every 3 seconds. A plan that already has a worktree ran and stopped, so it is never restarted. A plan whose check or start fails is skipped until plandeck restarts. The header shows `auto N/M` and each start sends a notification. Setting a plan `ready` with `r` can start it within seconds.
 
 To run new-pane actions with another agent CLI, define it and give each action a prompt for it. `tab` switches agents and the header shows any agent other than Claude; each start of the app begins on Claude.
 

@@ -50,15 +50,61 @@ func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, ids
 	for _, s := range siblings {
 		status[s.Slug] = s.Status
 	}
-	for _, b := range p.BlockedBy {
-		if status[b] != "done" {
-			return fmt.Errorf("%s is blocked by %s (%s)", p.Slug, b, cmp.Or(status[b], "missing"))
-		}
+	if err := blocked(p, status); err != nil {
+		return err
 	}
 	if origin == "" || origin != p.Repo {
 		return fmt.Errorf("checkout origin is %q, plan repo is %q", origin, p.Repo)
 	}
 	return nil
+}
+
+// blocked returns the first of p's blockers that is not done; status is by slug, p's project only.
+func blocked(p plan.Plan, status map[string]string) error {
+	for _, b := range p.BlockedBy {
+		if status[b] != "done" {
+			return fmt.Errorf("%s is blocked by %s (%s)", p.Slug, b, cmp.Or(status[b], "missing"))
+		}
+	}
+	return nil
+}
+
+// Running counts the plans of ps that have a pane in ids; action panes do not count.
+func Running(ps []plan.Plan, ids map[string]string) int {
+	n := 0
+	for _, p := range ps {
+		if _, _, ok := PaneOf(ids, p); ok {
+			n++
+		}
+	}
+	return n
+}
+
+// Next picks the plan auto-run starts, with its checkout: the first of all (done plans included)
+// that is ready, unblocked, has an existing saved checkout, no worktree, no pane and is not in skip.
+// False when none qualifies or limit plan panes are already open. Check still has to pass.
+func Next(all []plan.Plan, ids, checkouts map[string]string, limit int, skip map[string]bool) (plan.Plan, string, bool) {
+	if Running(all, ids) >= limit {
+		return plan.Plan{}, "", false
+	}
+	status := map[string]map[string]string{} // project -> slug -> status
+	for _, p := range all {
+		if status[p.Project] == nil {
+			status[p.Project] = map[string]string{}
+		}
+		status[p.Project][p.Slug] = p.Status
+	}
+	for _, p := range all {
+		co := checkouts[p.Project]
+		if p.Status != "ready" || skip[p.Rel] || co == "" || !exists(co) || exists(Worktree(co, p.Slug)) || blocked(p, status[p.Project]) != nil {
+			continue
+		}
+		if _, _, ok := PaneOf(ids, p); ok {
+			continue
+		}
+		return p, co, true
+	}
+	return plan.Plan{}, "", false
 }
 
 // implement starts a run and a continue alike: the skill reads the Log to tell which.

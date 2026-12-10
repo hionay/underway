@@ -139,6 +139,52 @@ func TestPreflight(t *testing.T) {
 	}
 }
 
+func TestNext(t *testing.T) {
+	co := t.TempDir()
+	base := func() ([]plan.Plan, map[string]string, map[string]string, map[string]bool) {
+		all := []plan.Plan{
+			{Project: "proj", Slug: "b", Rel: "proj/b.md", Status: "done"},
+			{Project: "proj", Slug: "s", Rel: "proj/s.md", Status: "ready", BlockedBy: []string{"b"}},
+		}
+		return all, map[string]string{}, map[string]string{"proj": co}, map[string]bool{}
+	}
+	all, ids, cos, skip := base()
+	if p, got, ok := Next(all, ids, cos, 1, skip); !ok || p.Slug != "s" || got != co {
+		t.Fatalf("base: got %s %s %v", p.Slug, got, ok)
+	}
+	for name, change := range map[string]func(all []plan.Plan, ids, cos map[string]string, skip map[string]bool){
+		"draft":             func(all []plan.Plan, _, _ map[string]string, _ map[string]bool) { all[1].Status = "draft" },
+		"blocker active":    func(all []plan.Plan, _, _ map[string]string, _ map[string]bool) { all[0].Status = "active" },
+		"blocker missing":   func(all []plan.Plan, _, _ map[string]string, _ map[string]bool) { all[0].Slug = "c" },
+		"no checkout saved": func(_ []plan.Plan, _, cos map[string]string, _ map[string]bool) { delete(cos, "proj") },
+		"checkout missing":  func(_ []plan.Plan, _, cos map[string]string, _ map[string]bool) { cos["proj"] = co + "/gone" },
+		"skipped":           func(_ []plan.Plan, _, _ map[string]string, skip map[string]bool) { skip["proj/s.md"] = true },
+		"own pane":          func(_ []plan.Plan, ids, _ map[string]string, _ map[string]bool) { ids["proj/s"] = "block:1" },
+		"own agy pane":      func(_ []plan.Plan, ids, _ map[string]string, _ map[string]bool) { ids["proj/s@agy"] = "block:1" },
+		"cap reached":       func(_ []plan.Plan, ids, _ map[string]string, _ map[string]bool) { ids["proj/b"] = "block:1" },
+	} {
+		all, ids, cos, skip := base()
+		change(all, ids, cos, skip)
+		if p, _, ok := Next(all, ids, cos, 1, skip); ok {
+			t.Errorf("%s: picked %s", name, p.Slug)
+		}
+	}
+
+	all, ids, cos, skip = base()
+	ids["proj/b:review"] = "block:1"
+	if p, _, ok := Next(all, ids, cos, 1, skip); !ok || p.Slug != "s" {
+		t.Errorf("action pane counted toward the cap: %s %v", p.Slug, ok)
+	}
+
+	if err := os.MkdirAll(Worktree(co, "s"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	all, ids, cos, skip = base()
+	if p, _, ok := Next(all, ids, cos, 1, skip); ok {
+		t.Errorf("worktree exists: picked %s", p.Slug)
+	}
+}
+
 func TestPaneOf(t *testing.T) {
 	p := plan.Plan{Project: "proj", Slug: "s"}
 	for _, tc := range []struct {
