@@ -17,6 +17,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/glamour/v2"
+	gansi "charm.land/glamour/v2/ansi"
 	"charm.land/glamour/v2/styles"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -409,8 +410,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fit()
 		m.renderHelp()
 		if m.detail != nil {
-			m.detail.SetWidth(msg.Width)
-			m.detail.SetHeight(msg.Height - 1)
+			m.detail.SetWidth(m.listWidth())
+			m.detail.SetHeight(max(1, m.height-2))
 			m.renderDetail()
 		}
 		return m, nil
@@ -641,7 +642,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !sel {
 				return m, nil
 			}
-			vp := viewport.New(viewport.WithWidth(m.width), viewport.WithHeight(m.height-1))
+			vp := viewport.New(viewport.WithWidth(m.listWidth()), viewport.WithHeight(max(1, m.height-2)))
 			// u, d and h are plan keys here: keep only their ctrl and arrow forms
 			vp.KeyMap.HalfPageUp.SetKeys("ctrl+u")
 			vp.KeyMap.HalfPageDown.SetKeys("ctrl+d")
@@ -1045,16 +1046,27 @@ func (m *Model) renderDetail() {
 	if m.detail == nil {
 		return
 	}
-	p, w := m.cur, m.detail.Width()
+	m.detail.SetContent(m.detailContent(m.cur, m.detail.Width(), m.tail))
+}
+
+// detailContent is the whole detail body of p at width w: title, facts, the Why, Decisions and Log
+// sections, and the pane tail when there is one.
+func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 	wrap := lipgloss.NewStyle().Width(w) // word wrap here; the viewport's SoftWrap breaks mid-word
+	var facts []string
+	for _, s := range []string{p.Status, p.Project + "/" + p.Slug, p.Repo} {
+		if s != "" && s != "/" {
+			facts = append(facts, s)
+		}
+	}
 	var b strings.Builder
 	b.WriteString(bold.Render(p.Title) + "\n")
-	b.WriteString(faint.Render(strings.Join([]string{p.Status, p.Rel, p.Repo}, " · ")) + "\n")
-	if len(p.BlockedBy) > 0 {
-		b.WriteString("blocked by: " + strings.Join(p.BlockedBy, ", ") + "\n")
-	}
+	b.WriteString(faint.Render(strings.Join(facts, " · ")) + "\n")
 	if len(p.PRs) > 0 {
-		b.WriteString("PRs:" + prLine(p, m.states) + "\n")
+		b.WriteString(faint.Render("PRs ") + prMarks(p, m.states) + "\n")
+	}
+	if len(p.BlockedBy) > 0 {
+		b.WriteString(faint.Render("blocked by ") + strings.Join(p.BlockedBy, ", ") + "\n")
 	}
 	content := wrap.Render(b.String()) + "\n"
 
@@ -1076,12 +1088,12 @@ func (m *Model) renderDetail() {
 	if s := strings.Join(md, "\n\n"); strings.TrimSpace(s) != "" {
 		content += m.renderMarkdown(s, w) + "\n"
 	}
-	if m.tail != "" {
-		lines := strings.Split(strings.TrimRight(m.tail, "\n"), "\n")
+	if tail != "" {
+		lines := strings.Split(strings.TrimRight(tail, "\n"), "\n")
 		lines = lines[max(0, len(lines)-paneTail):]
-		content += wrap.Render("\n"+bold.Render("## Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
+		content += wrap.Render("\n"+accent.Bold(true).Render("Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
 	}
-	m.detail.SetContent(content)
+	return content
 }
 
 // mdCache holds one Glamour render; its inputs fix the output.
@@ -1107,6 +1119,11 @@ func (m *Model) renderMarkdown(md string, w int) string {
 	}
 	margin := uint(0) // line up with the header and pane at column 0
 	s.Document.Margin = &margin
+	acc, blue, yes := hex(m.pal.accent), hex(m.pal.blue), true
+	for _, h := range []*gansi.StyleBlock{&s.H1, &s.H2, &s.H3, &s.H4, &s.H5, &s.H6} {
+		h.Prefix, h.Suffix, h.BackgroundColor, h.Color, h.Bold = "", "", nil, &acc, &yes
+	}
+	s.Code.Prefix, s.Code.Suffix, s.Code.BackgroundColor, s.Code.Color = "", "", nil, &blue
 	r, err := glamour.NewTermRenderer(glamour.WithStyles(s), glamour.WithWordWrap(w))
 	if err != nil {
 		return lipgloss.NewStyle().Width(w).Render(md)
@@ -1130,14 +1147,12 @@ func (m Model) View() tea.View {
 	case m.help != nil:
 		s = m.helpScreen()
 	case m.detail != nil:
-		f := m.footer
-		if f == "" {
-			f = faint.Render("esc back · j/k scroll · " + hintLine(m.hints(m.cur)))
-		}
-		f = lipgloss.NewStyle().Width(m.detail.Width()).Render(f) // wrap: a long path or error must not be cut off
-		d := *m.detail                                            // a copy, shortened for a wrapped footer
-		d.SetHeight(max(1, m.detail.Height()+1-lipgloss.Height(f)))
-		s = d.View() + "\n" + f
+		w := m.listWidth()
+		f := m.footerLines(w, hintLine(m.hints(m.cur)), "esc back · ? help")
+		bodyH := max(1, m.height-1-lipgloss.Height(f))
+		d := *m.detail // a copy, shortened for a wrapped footer
+		d.SetHeight(bodyH)
+		s = screen([]string{m.header(w, m.cur.Project+"/"+m.cur.Slug)}, d.View(), bodyH, f)
 	default:
 		s = m.listScreen()
 	}

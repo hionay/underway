@@ -133,7 +133,7 @@ func TestLiveReload(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown}) // alpha/active.md is third: invalid plan, then active, oldest last
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-	wait("alpha/active.md · o/r", 3*time.Second) // the detail header; list rows never print this
+	wait("active · alpha/active · o/r", 3*time.Second) // the detail facts line; list rows never print this
 	f := filepath.Join(root, "alpha", "active.md")
 	w, err := os.OpenFile(f, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -412,7 +412,7 @@ func press(m Model, k string) (Model, tea.Cmd) {
 func TestDetailMarkdown(t *testing.T) {
 	root, cfg := setup(t)
 	body := "---\nstatus: active\nrepo: o/r\nprs: [1, 2]\nblocked_by: [other]\n---\n# Alpha one\n\n" +
-		"## Why\n\nSome **bold** words.\n\n## Decisions\n\n```sh\necho hi\ngh pr create --title \"a long one\" --body-file /some/long/path/to/body.md\n```\n\n## Log\n- 2026-01-01 a\n"
+		"## Why\n\nSome **bold** words. Use `code` here.\n\n## Decisions\n\n```sh\necho hi\ngh pr create --title \"a long one\" --body-file /some/long/path/to/body.md\n```\n\n## Log\n- 2026-01-01 a\n"
 	if err := os.WriteFile(filepath.Join(root, "alpha", "active.md"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -429,9 +429,14 @@ func TestDetailMarkdown(t *testing.T) {
 			t.Errorf("raw markdown %q left in:\n%s", bad, c)
 		}
 	}
-	for _, want := range []string{"bold", "echo hi", "Alpha one", "alpha/active.md · o/r", "blocked by: other", "## Log", "2026-01-01 a"} {
+	for _, want := range []string{"bold", "echo hi", "Alpha one", "alpha/active · o/r", "blocked by other", "PRs #1 …  #2 …", "Log", "2026-01-01 a"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("missing %q in:\n%s", want, c)
+		}
+	}
+	for _, bad := range []string{"## ", "alpha/active.md", ":OPEN", "\u00a0code", "code\u00a0"} {
+		if strings.Contains(c, bad) {
+			t.Errorf("unwanted %q in:\n%s", bad, c)
 		}
 	}
 
@@ -448,6 +453,37 @@ func TestDetailMarkdown(t *testing.T) {
 	m = tm.(Model)
 	if !m.light || m.detail.GetContent() == before {
 		t.Errorf("light background: light=%v, content unchanged=%v", m.light, m.detail.GetContent() == before)
+	}
+	c = ansi.Strip(m.detail.GetContent())
+	for _, bad := range []string{"## ", "\u00a0code", "code\u00a0"} {
+		if strings.Contains(c, bad) {
+			t.Errorf("light: unwanted %q in:\n%s", bad, c)
+		}
+	}
+}
+
+func TestDetailFrame(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = press(tm.(Model), "enter")
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if !strings.Contains(lines[0], "plandeck › alpha/active") {
+		t.Errorf("header %q", lines[0])
+	}
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "  ") {
+			t.Errorf("line %d has no margin: %q", i, l)
+		}
+	}
+	if last := lines[len(lines)-1]; !strings.Contains(last, "esc back · ? help") {
+		t.Errorf("footer %q", last)
+	}
+	tm, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	for _, l := range strings.Split(tm.(Model).View().Content, "\n") {
+		if w := lipgloss.Width(l); w > 40 {
+			t.Errorf("line is %d wide: %q", w, ansi.Strip(l))
+		}
 	}
 }
 
@@ -756,6 +792,8 @@ func TestViewWidths(t *testing.T) {
 			}
 		}
 		check("list", m)
+		d, _ := press(m, "enter")
+		check("detail", d)
 		h, _ := press(m, "?")
 		check("help", h)
 		f := typeFilter(m, "zzz")

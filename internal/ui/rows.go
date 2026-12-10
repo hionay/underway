@@ -103,35 +103,6 @@ func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]st
 	return out
 }
 
-// prLine is the PRs' part of a row and of the detail view: state, then CI and review marks.
-func prLine(p plan.Plan, states map[string]ghpr.PR) string {
-	var b strings.Builder
-	for _, pr := range p.PRs {
-		x, ok := states[ghpr.Key(p.Repo, pr)]
-		if !ok {
-			x.State = pending
-		}
-		ref := "#" + pr
-		if strings.Contains(pr, "#") {
-			ref = pr
-		}
-		fmt.Fprintf(&b, " %s:%s", ref, x.State)
-		switch x.Checks {
-		case "fail":
-			b.WriteString(" ✗ci")
-		case "pending":
-			b.WriteString(" …ci")
-		}
-		switch x.Review {
-		case "CHANGES_REQUESTED":
-			b.WriteString(" changes")
-		case "APPROVED":
-			b.WriteString(" approved")
-		}
-	}
-	return b.String()
-}
-
 // prMarks is the PRs' part of a list row: a short ref and a colored state mark, plus CI and
 // review for open PRs. The owner is dropped when it is the plan repo's owner.
 func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
