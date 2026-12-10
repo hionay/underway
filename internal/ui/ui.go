@@ -108,10 +108,11 @@ type checkoutMsg struct {
 	next         next
 }
 
-// argsMsg asks for extra claude args once preflight has passed.
+// argsMsg asks for extra args for agent ag once preflight has passed.
 type argsMsg struct {
 	p        plan.Plan
 	checkout string
+	ag       config.Agent
 	bg       bool
 }
 
@@ -555,9 +556,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return doneMsg{info, err}
 			}
 		}
-		c := exec.Command(t.Argv[0], t.Argv[1:]...) // no pane backend: claude takes the terminal until it exits
+		c := exec.Command(t.Argv[0], t.Argv[1:]...) // no pane backend: the agent takes the terminal until it exits
 		c.Dir = t.Dir
-		return m, tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"claude exited (" + t.Label + ")", err} })
+		return m, tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"exited (" + t.Label + ")", err} })
 
 	case stepsMsg:
 		if len(msg.steps) == 0 {
@@ -740,17 +741,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // planKey handles the keys that act on plan p, in the list and the detail view; false when k is none of them.
 func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 	switch {
-	case m.agent != config.Claude && key.Matches(msg, keyRun, keyBg, keyHand):
-		m.footer = msg.String() + " runs claude only for now · tab switches back to claude"
+	case m.agent != config.Claude && key.Matches(msg, keyBg):
+		m.footer = "G runs claude only · tab switches back to claude"
 		return nil, true
 	case key.Matches(msg, keyRun, keyBg):
-		bg, r, root := msg.String() == "G", m.r, m.root
+		bg, r, root, ag := msg.String() == "G", m.r, m.root, m.cfg.Agents[m.agent]
 		cmd := m.withCheckout(p, func(_ *Model, co string) tea.Cmd {
 			return func() tea.Msg {
 				if err := launch.Check(context.Background(), r, root, p, co); err != nil {
 					return infoMsg{err: err}
 				}
-				return argsMsg{p, co, bg}
+				return argsMsg{p, co, ag, bg}
 			}
 		})
 		return cmd, true
@@ -779,7 +780,7 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 		})
 		return cmd, true
 	case key.Matches(msg, keyHand):
-		r := m.r
+		r, agents := m.r, m.cfg.Agents
 		if m.handing[p.Label()] {
 			m.footer = "handover of " + p.Slug + " is already waiting for its Log line"
 			return nil, true
@@ -791,7 +792,7 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 				func() tea.Msg {
 					ctx, cancel := context.WithTimeout(context.Background(), handoverWait)
 					defer cancel()
-					return handMsg{p.Label(), doneMsg{"handed " + p.Slug + " over to a fresh pane", launch.Handover(ctx, r, p, co, tailTick)}}
+					return handMsg{p.Label(), doneMsg{"handed " + p.Slug + " over to a fresh pane", launch.Handover(ctx, r, p, co, agents, tailTick)}}
 				})
 		})
 		return cmd, true
@@ -900,11 +901,26 @@ func (m *Model) askArgs(a argsMsg) tea.Cmd {
 	if a.bg {
 		how = "in the background"
 	}
+	if a.ag.Name != config.Claude {
+		how += " under " + a.ag.Name
+	}
+	in := huh.NewInput().Title("Extra " + a.ag.Name + " args (enter for none)").Value(&extra)
+	if a.ag.Name == config.Claude {
+		in.Placeholder("--model sonnet")
+	}
+	r := m.r
 	return m.openForm("Run "+a.p.Slug+" "+how, func(*Model) tea.Cmd {
 		// shortcut: split on spaces, so a quoted value with spaces breaks; use a shell-words splitter if that is ever needed.
-		t := launch.Run(a.p, a.checkout, a.bg, strings.Fields(extra))
-		return func() tea.Msg { return startMsg{t} }
-	}, huh.NewInput().Title("Extra claude args (enter for none)").Placeholder("--model sonnet").Value(&extra))
+		args := strings.Fields(extra)
+		return func() tea.Msg {
+			if a.ag.Name != config.Claude {
+				if err := launch.AddWorktree(context.Background(), r, a.checkout, a.p.Slug); err != nil {
+					return infoMsg{err: err}
+				}
+			}
+			return startMsg{launch.Run(a.p, a.checkout, a.ag, a.bg, args)}
+		}
+	}, in)
 }
 
 func (m Model) action(k string) (config.Action, bool) {

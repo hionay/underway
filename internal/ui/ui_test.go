@@ -480,9 +480,36 @@ func TestDetailFrame(t *testing.T) {
 		t.Errorf("footer %q", last)
 	}
 	tm, _ = m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
-	for _, l := range strings.Split(tm.(Model).View().Content, "\n") {
+	for l := range strings.SplitSeq(tm.(Model).View().Content, "\n") {
 		if w := lipgloss.Width(l); w > 40 {
 			t.Errorf("line is %d wide: %q", w, ansi.Strip(l))
+		}
+	}
+}
+
+// TestArgsSubmitAgent: submitting the g form under another agent makes the worktree first; its failure is shown, not started.
+func TestArgsSubmitAgent(t *testing.T) {
+	_, cfg := setup(t)
+	agy := config.Agent{Name: "agy", Cmd: []string{"agy", "-i"}}
+	m := loaded(t, cfg, "alpha/active.md")
+	var failWT bool
+	m.r = &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		if failWT && slices.Contains(args, "worktree") {
+			return nil, errors.New("worktree boom")
+		}
+		return nil, nil
+	}}
+	co := t.TempDir()
+	for _, fail := range []bool{true, false} {
+		failWT = fail
+		m.askArgs(argsMsg{p: m.plans[0], checkout: co, ag: agy})
+		msg := m.submit(&m)()
+		if fail {
+			if im, ok := msg.(infoMsg); !ok || im.err == nil || im.err.Error() != "worktree boom" {
+				t.Errorf("failing worktree: %#v", msg)
+			}
+		} else if sm, ok := msg.(startMsg); !ok || !strings.HasSuffix(sm.t.Label, "@agy") {
+			t.Errorf("start: %#v", msg)
 		}
 	}
 }
@@ -496,14 +523,15 @@ func TestAgentSwitch(t *testing.T) {
 	if h := firstLine(m.View().Content); !strings.Contains(h, "· agy") {
 		t.Fatalf("header %q", h)
 	}
-	for _, k := range []string{"g", "G", "h"} {
-		var cmd tea.Cmd
-		m, cmd = press(m, k)
-		if want := k + " runs claude only for now · tab switches back to claude"; m.footer != want || cmd != nil {
-			t.Errorf("%s: footer %q, cmd %v", k, m.footer, cmd != nil)
-		}
+	m, cmd := press(m, "G")
+	if want := "G runs claude only · tab switches back to claude"; m.footer != want || cmd != nil {
+		t.Errorf("G: footer %q, cmd %v", m.footer, cmd != nil)
 	}
-	m, cmd := press(m, "w")
+	m2, _ := m.Update(argsMsg{p: m.plans[0], checkout: "/co", ag: cfg.Agents["agy"]})
+	if v := m2.(Model).View().Content; !strings.Contains(v, "under agy") || !strings.Contains(v, "Extra agy args") {
+		t.Errorf("args form under agy:\n%s", v)
+	}
+	m, cmd = press(m, "w")
 	if cmd == nil {
 		t.Fatal("w: no cmd")
 	}
@@ -785,7 +813,7 @@ func TestViewWidths(t *testing.T) {
 		m, _ = press(m, "tab")
 		check := func(name string, m Model) {
 			t.Helper()
-			for _, l := range strings.Split(m.View().Content, "\n") {
+			for l := range strings.SplitSeq(m.View().Content, "\n") {
 				if got := lipgloss.Width(l); got > w {
 					t.Errorf("%s at %d: line is %d wide: %q", name, w, got, ansi.Strip(l))
 				}
@@ -816,7 +844,7 @@ func TestSplitPreview(t *testing.T) {
 	}
 	right := func(m Model) string {
 		var out []string
-		for _, l := range strings.Split(m.View().Content, "\n") {
+		for l := range strings.SplitSeq(m.View().Content, "\n") {
 			out = append(out, strings.TrimSpace(ansi.Strip(ansi.Cut(l, 2+lw+3, 160))))
 		}
 		return strings.Join(out, "\n")
@@ -852,7 +880,7 @@ func TestSplitPreview(t *testing.T) {
 	if m.listWidth() != 116 {
 		t.Fatalf("listWidth %d at 120, want 116", m.listWidth())
 	}
-	for _, l := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+	for l := range strings.SplitSeq(ansi.Strip(m.View().Content), "\n") {
 		if strings.Contains(l, "│ ") && strings.Contains(ansi.Cut(l, 2+116+1, 2+116+2), "│") {
 			t.Errorf("split divider below the threshold: %q", l)
 		}

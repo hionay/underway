@@ -125,7 +125,7 @@ prompt = "Review this branch against main for {path}."
 agy = "Review this branch against main for {path}. Change nothing."
 ```
 
-Under another agent, actions without a prompt for it are refused, and so are `g`, `G` and `h`. `effort` goes to every agent, `model` only to Claude.
+Under another agent, actions without a prompt for it are refused. `g` runs the plan under the selected agent: plandeck makes the worktree (`worktree-<slug>`, from the remote default branch) and passes the plan-implement instructions as the prompt. `G` is claude-only, `h` restarts with the agent the pane runs, and `s` needs a prompt for that agent. `effort` goes to every agent, `model` only to Claude.
 
 ## For scripts and agents
 

@@ -85,7 +85,7 @@ const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
 # prompt = "/plan-write {path}"
 # effort = "high"
 
-# Agents for new-pane actions; tab switches between them. claude is built in.
+# Agents for new-pane actions and g; tab switches between them. claude is built in.
 # cmd is the start of the command line; the prompt goes last.
 # [agents.agy]
 # cmd = ["env", "GOOGLE_CLOUD_PROJECT=my-project", "agy", "-i"]

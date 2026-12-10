@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/gitx"
 	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/panes"
 	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/plandeck/skills"
 )
 
 // Target is one claude start: argv run in Dir, in a pane labelled Label.
@@ -61,21 +64,66 @@ func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, ids
 // implement starts a run and a continue alike: the skill reads the Log to tell which.
 const implement = "/plan-implement "
 
-// Run builds the run or continue start, mirroring pgo: continue when the worktree exists.
-func Run(p plan.Plan, checkout string, bg bool, extra []string) Target {
+// Branch is the branch of the plan's worktree, the one `claude -w <slug>` makes.
+func Branch(slug string) string { return "worktree-" + slug }
+
+// AddWorktree makes the plan's worktree the way `claude -w` does, for agents that cannot:
+// branch worktree-<slug> from the remote default branch, or from HEAD without one.
+// It does nothing when the worktree exists.
+func AddWorktree(ctx context.Context, r run.Runner, checkout, slug string) error {
+	if exists(Worktree(checkout, slug)) {
+		return nil
+	}
+	fctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _ = r.Output(fctx, "git", "-C", checkout, "fetch", "--quiet", "origin") // offline: the cached ref does
+	base := "HEAD"
+	if _, err := r.Output(ctx, "git", "-C", checkout, "rev-parse", "--verify", "--quiet", "origin/HEAD"); err == nil {
+		base = "origin/HEAD"
+	}
+	path := filepath.Join(".claude", "worktrees", slug)
+	args := []string{"-C", checkout, "worktree", "add", "-b", Branch(slug), path, base}
+	if _, err := r.Output(ctx, "git", "-C", checkout, "rev-parse", "--verify", "--quiet", "refs/heads/"+Branch(slug)); err == nil {
+		args = []string{"-C", checkout, "worktree", "add", path, Branch(slug)} // branch kept after the worktree was removed
+	}
+	_, err := r.Output(ctx, "git", args...)
+	return err
+}
+
+// implementPrompt is the plan-implement skill for agents without skills: front matter dropped, $ARGUMENTS the plan path.
+func implementPrompt(path string) string {
+	b, err := skills.FS.ReadFile("plan-implement/SKILL.md")
+	if err != nil {
+		panic(err) // embedded
+	}
+	_, body, ok := strings.Cut(strings.TrimPrefix(string(b), "---\n"), "\n---\n")
+	if !ok {
+		panic("plan-implement/SKILL.md has no front matter") // embedded
+	}
+	return strings.ReplaceAll(strings.TrimSpace(body), "$ARGUMENTS", path)
+}
+
+// Run builds the run or continue start under ag, mirroring pgo for claude: continue when the worktree exists.
+// Other agents have no -w and no skill: the caller ran AddWorktree and they get the skill text as the prompt.
+func Run(p plan.Plan, checkout string, ag config.Agent, bg bool, extra []string) Target {
 	wt := Worktree(checkout, p.Slug)
+	if ag.Name != config.Claude {
+		argv := append(slices.Clone(ag.Cmd), implementPrompt(p.Path))
+		return Target{Dir: wt, Label: p.Label() + "@" + ag.Name, Argv: append(argv, extra...)}
+	}
 	t := Target{Dir: checkout, Label: p.Label(), Bg: bg}
+	cmd := slices.Clone(ag.Cmd)
 	switch {
 	case exists(wt):
 		t.Dir = wt
-		t.Argv = []string{"claude", implement + p.Path}
+		t.Argv = append(cmd, implement+p.Path)
 		if bg {
-			t.Argv = []string{"claude", "--bg", t.Argv[1]}
+			t.Argv = append(cmd, "--bg", implement+p.Path)
 		}
 	case bg:
-		t.Argv = []string{"claude", "--bg", "-w", p.Slug, implement + p.Path}
+		t.Argv = append(cmd, "--bg", "-w", p.Slug, implement+p.Path)
 	default:
-		t.Argv = []string{"claude", implement + p.Path, "-w", p.Slug}
+		t.Argv = append(cmd, implement+p.Path, "-w", p.Slug)
 	}
 	t.Argv = append(t.Argv, extra...)
 	return t
