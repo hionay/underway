@@ -1071,3 +1071,94 @@ func TestGroupByProjectFiltered(t *testing.T) {
 		t.Errorf("after esc: got %v, want %v", got, want)
 	}
 }
+
+// TestAutoRun: a ready plan with no blockers and a saved checkout starts under claude in a pane;
+// a failed start skips the plan for the session; the header shows the count while on.
+func TestAutoRun(t *testing.T) {
+	root, cfg := setup(t)
+	t.Setenv("REX_BLOCK", "block:me")
+	cfg.AutoRun = 1
+	path := filepath.Join(root, "alpha", "go.md")
+	if err := os.WriteFile(path, []byte("---\nstatus: ready\nrepo: o/r\n---\n# Go\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Projects["alpha"] = t.TempDir()
+	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		switch {
+		case name == "rex" && args[0] == "block" && args[1] == "ls":
+			return []byte(`{"blocks":[]}`), nil
+		case name == "git" && slices.Contains(args, "get-url"):
+			return []byte("git@github.com:o/r.git\n"), nil
+		}
+		return nil, nil
+	}}
+	m := New(cfg, r)
+	cmd := m.autoRun()
+	if cmd == nil {
+		t.Fatal("autoRun returned nil")
+	}
+	if m.autoRun() != nil {
+		t.Error("second autoRun while busy")
+	}
+	msg, ok := cmd().(autoMsg)
+	if !ok || msg.p.Rel != "alpha/go.md" || msg.err != nil {
+		t.Fatalf("auto msg %+v", msg)
+	}
+	var split string
+	for _, c := range r.Calls() {
+		if strings.HasPrefix(c, "rex split") {
+			split = c
+		}
+	}
+	for _, want := range []string{"--label alpha/go ", "/plan-implement " + path, "-w go"} {
+		if !strings.Contains(split, want) {
+			t.Errorf("split %q lacks %q", split, want)
+		}
+	}
+
+	// A start is skipped for the session too: its pane may close before claude makes the worktree.
+	tm, cmd := m.Update(msg)
+	m = tm.(Model)
+	if cmd == nil || !m.autoSkip["alpha/go.md"] || m.autoBusy || m.footer != "auto-started alpha/go" {
+		t.Errorf("started: cmd %v skip %v busy %v footer %q", cmd != nil, m.autoSkip, m.autoBusy, m.footer)
+	}
+	if empty, _ := m.autoRun()().(autoMsg); empty.p.Rel != "" { // only alpha/go qualifies, and it is skipped
+		t.Errorf("started plan picked again: %+v", empty)
+	}
+	tm, _ = m.Update(autoMsg{})
+	if m = tm.(Model); m.autoBusy || m.footer != "auto-started alpha/go" {
+		t.Errorf("nothing to start: busy %v footer %q", m.autoBusy, m.footer)
+	}
+	tm, _ = m.Update(autoMsg{err: errors.New("list")})
+	if m = tm.(Model); m.footer != "error: list" {
+		t.Errorf("list error footer %q", m.footer)
+	}
+
+	m = New(cfg, r)
+	m.autoBusy = true
+	tm, _ = m.Update(autoMsg{msg.p, errors.New("boom")})
+	m = tm.(Model)
+	if !m.autoSkip["alpha/go.md"] || m.autoBusy || !strings.Contains(m.footer, "auto-run skipped alpha/go: boom") {
+		t.Errorf("failed: skip %v busy %v footer %q", m.autoSkip, m.autoBusy, m.footer)
+	}
+
+	m = New(cfg, r)
+	if h := ansi.Strip(m.header(120, "")); !strings.Contains(h, "auto 0/1") {
+		t.Errorf("header with no panes %q", h)
+	}
+	m.plans = []plan.Plan{msg.p}
+	m.panes["alpha/go"], m.panes["alpha/go:review"] = "block:1", "block:2"
+	if h := ansi.Strip(m.header(120, "")); !strings.Contains(h, "auto 1/1") {
+		t.Errorf("header with a plan pane %q", h)
+	}
+
+	tm, _ = New(cfg, r).Update(stampMsg{})
+	if !tm.(Model).autoBusy {
+		t.Error("the reload tick did not start auto-run")
+	}
+
+	cfg.AutoRun = 0
+	if m = New(cfg, r); m.autoRun() != nil {
+		t.Error("autoRun with auto_run = 0")
+	}
+}

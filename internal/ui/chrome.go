@@ -11,6 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/plandeck/internal/ghpr"
+	"github.com/hionay/plandeck/internal/launch"
+	"github.com/hionay/plandeck/internal/panes"
 )
 
 // margin is the blank columns on each side of the list, detail and help screens.
@@ -92,7 +94,7 @@ func keyHints(s string) string {
 
 // header is the top line: the app name, or "plandeck › crumb", and on the right how many plans
 // need you, in faint text what the list holds, PR loading or staleness (see prStatus), a
-// non-default agent and the monthly retro. It drops the right side when both don't fit.
+// non-default agent, auto-run's plan panes out of its cap while on, and the monthly retro. It drops the right side when both don't fit.
 func (m Model) header(w int, crumb string) string {
 	left := "plandeck"
 	if crumb != "" {
@@ -131,6 +133,9 @@ func (m Model) header(w int, crumb string) string {
 	}
 	if m.agent != "" && m.agent != "claude" {
 		parts = append(parts, m.agent)
+	}
+	if m.cfg.AutoRun > 0 && panes.Available() {
+		parts = append(parts, fmt.Sprintf("auto %d/%d", launch.Running(m.plans, m.panes), m.cfg.AutoRun))
 	}
 	if m.StaleSkills {
 		parts = append(parts, "skills missing: plandeck install-skills")

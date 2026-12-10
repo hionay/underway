@@ -141,3 +141,25 @@ func TestAgentsInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoRun(t *testing.T) {
+	for _, tc := range []struct {
+		toml string
+		want int
+	}{
+		{"auto_run = 2\n", 2},
+		{"plans_dir = \"~/p\"\n", 0},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		os.WriteFile(path, []byte(tc.toml), 0o644)
+		c, err := Load(path)
+		if err != nil || c.AutoRun != tc.want {
+			t.Errorf("%q: err %v, want auto_run %d", tc.toml, err, tc.want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	os.WriteFile(path, []byte("auto_run = -1\n"), 0o644)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "auto_run") {
+		t.Errorf("auto_run = -1: %v", err)
+	}
+}
