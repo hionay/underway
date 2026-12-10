@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
@@ -587,5 +588,20 @@ func TestViewFitsSections(t *testing.T) {
 			}
 			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 		}
+	}
+}
+
+func TestColorSchemeReport(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	tm, _ := m.Update(tea.BackgroundColorMsg{Color: color.White})
+	m = tm.(Model)
+	tm, _ = m.Update(uv.DarkColorSchemeEvent{})
+	if m = tm.(Model); m.light || m.pal.bg != dragon.bg {
+		t.Fatalf("dark report: light=%v", m.light)
+	}
+	tm, _ = m.Update(uv.LightColorSchemeEvent{})
+	if m = tm.(Model); !m.light || m.pal.bg != lotus.bg {
+		t.Fatalf("light report: light=%v", m.light)
 	}
 }

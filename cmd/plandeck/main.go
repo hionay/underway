@@ -7,6 +7,7 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/plan"
@@ -35,6 +36,7 @@ func mainErr(args []string) error {
 			return err
 		}
 		_, err = tea.NewProgram(ui.New(cfg, r)).Run()
+		fmt.Print(ansi.ResetModeLightDark) // else the shell gets theme reports as typed text
 		return err
 	}
 	root := plan.Dir() // agents and hooks call ls and new: a broken config must not break them, only lose plans_dir

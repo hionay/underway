@@ -20,6 +20,8 @@ import (
 	"charm.land/glamour/v2/styles"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/ghpr"
@@ -222,7 +224,8 @@ func New(cfg *config.Config, r run.Runner) Model {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.load(), tea.RequestBackgroundColor, m.watch(), prTicker())
+	// Mode 2031 makes the terminal report OS light/dark switches; main turns it off on exit.
+	return tea.Batch(m.load(), tea.RequestBackgroundColor, tea.Raw(ansi.SetModeLightDark), m.watch(), prTicker())
 }
 
 func (m Model) watch() tea.Cmd {
@@ -377,18 +380,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	// Theme reports carry the flag, so no background query round trip is needed.
+	case uv.DarkColorSchemeEvent:
+		m.applyTheme(true)
+		return m, nil
+	case uv.LightColorSchemeEvent:
+		m.applyTheme(false)
+		return m, nil
 	case tea.BackgroundColorMsg:
-		dark, p := msg.IsDark(), lotus
-		if dark {
-			p = dragon
-		}
-		m.pal = &p
-		setTheme(p)
-		m.list.Styles = p.listStyles(dark)
-		m.list.Help.Styles = p.help()
-		m.list.SetDelegate(newDelegate(p, dark))
-		m.light = !dark
-		m.renderDetail()
+		m.applyTheme(msg.IsDark())
 		return m, nil
 
 	case plansMsg:
@@ -985,6 +985,20 @@ func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m *Model) applyTheme(dark bool) {
+	p := lotus
+	if dark {
+		p = dragon
+	}
+	m.pal = &p
+	setTheme(p)
+	m.list.Styles = p.listStyles(dark)
+	m.list.Help.Styles = p.help()
+	m.list.SetDelegate(newDelegate(p, dark))
+	m.light = !dark
+	m.renderDetail()
+}
+
 func (m *Model) renderDetail() {
 	if m.detail == nil {
 		return
@@ -1098,9 +1112,6 @@ func (m Model) View() tea.View {
 		s = l.View() + "\n" + f
 	}
 	v := tea.NewView(s)
-	v.AltScreen = true
-	if m.pal != nil { // only once detected: painting first would answer our own background query
-		v.BackgroundColor, v.ForegroundColor = m.pal.bg, m.pal.fg
-	}
+	v.AltScreen = true // no BackgroundColor: Rex redraws a pre-switch bg over one set after a theme report
 	return v
 }
