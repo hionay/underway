@@ -256,7 +256,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		if l.FilterState() != list.Unfiltered {
 			return faint.Render("no matches")
 		}
-		return faint.Render("no plans · n new plan")
+		return faint.Render("no plans · ") + keyHints("n new plan")
 	}
 	sections := l.FilterState() == list.Unfiltered // filtered rows are in match order: one box
 	sp := spans(items, sections)
@@ -443,18 +443,18 @@ func fitWidth(items []list.Item) int {
 	return w
 }
 
-// sectionLabel is a box's title: its status or project and how many plans are in it, cut to max.
+// sectionLabel is a box's title: its status in capitals or its project as named, and how many plans are in it, cut to max.
 func sectionLabel(items []list.Item, group string, max int) string {
-	n, st := 0, styleOf(group)
+	n, st, name := 0, styleOf(group), strings.ToUpper(group)
 	for _, it := range items {
 		if x := it.(item); x.group() == group {
 			n++
 			if x.byProject {
-				st = accent
+				st, name = accent, group // a project keeps its directory's own case
 			}
 		}
 	}
-	return st.Bold(true).Render(ansi.Truncate(fmt.Sprintf(" %s %d ", strings.ToUpper(group), n), max, ""))
+	return st.Bold(true).Render(ansi.Truncate(fmt.Sprintf(" %s %d ", name, n), max, ""))
 }
 
 // styleOf is a status's colour, faint for statuses without one.
