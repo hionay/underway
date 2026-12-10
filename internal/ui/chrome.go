@@ -70,11 +70,24 @@ func bar(w int, left, right string) string {
 		right = ""
 	}
 	if right == "" {
-		return faint.Render(ansi.Truncate(left, w, "…"))
+		return keyHints(ansi.Truncate(left, w, "…"))
 	}
 	left = ansi.Truncate(left, w-ansi.StringWidth(right)-1, "…")
 	gap := w - ansi.StringWidth(left) - ansi.StringWidth(right)
-	return faint.Render(left) + strings.Repeat(" ", gap) + faint.Render(right)
+	return keyHints(left) + strings.Repeat(" ", gap) + keyHints(right)
+}
+
+// keyHints draws "k desc · k desc" with each key in keyStyle, so keys stand out from their faint descriptions.
+func keyHints(s string) string {
+	parts := strings.Split(s, " · ")
+	for i, p := range parts {
+		if k, d, ok := strings.Cut(p, " "); ok {
+			parts[i] = keyStyle.Render(k) + faint.Render(" "+d)
+		} else {
+			parts[i] = faint.Render(p) // a lone "…" left by truncation
+		}
+	}
+	return strings.Join(parts, faint.Render(" · "))
 }
 
 // header is the top line: the app name, or "plandeck › crumb", and on the right how many plans
@@ -119,10 +132,13 @@ func (m Model) header(w int, crumb string) string {
 	if m.agent != "" && m.agent != "claude" {
 		parts = append(parts, m.agent)
 	}
-	if m.retro {
-		parts = append(parts, "retro due · m")
-	}
 	right := faint.Render(strings.Join(parts, " · "))
+	if m.retro {
+		if len(parts) > 0 {
+			right += faint.Render(" · ")
+		}
+		right += keyHints("m retro due")
+	}
 	if needs != "" {
 		right = yellow.Bold(true).Render(needs) + faint.Render(" · ") + right
 	}
@@ -130,7 +146,7 @@ func (m Model) header(w int, crumb string) string {
 	if lw > w {
 		return accent.Bold(true).Render(ansi.Truncate(left, w, "…"))
 	}
-	if len(parts) == 0 || lw+2+rw > w {
+	if (len(parts) == 0 && !m.retro) || lw+2+rw > w {
 		return accent.Bold(true).Render(left)
 	}
 	return accent.Bold(true).Render(left) + strings.Repeat(" ", w-lw-rw) + right
@@ -247,7 +263,7 @@ func (m Model) listScreen() string {
 		top = append(top, m.list.FilterInput.View())
 		left, right = "enter keep filter · esc clear", ""
 	case list.FilterApplied:
-		top = append(top, faint.Render(ansi.Truncate("/ "+m.list.FilterValue()+" · esc clears", w, "…")))
+		top = append(top, keyHints(ansi.Truncate("/ "+m.list.FilterValue()+" · esc clears", w, "…")))
 	}
 	f := m.footerLines(w, left, right)
 	bodyH := max(1, m.height-len(top)-lipgloss.Height(f))

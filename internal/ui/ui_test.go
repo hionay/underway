@@ -1008,7 +1008,7 @@ func TestGroupByProject(t *testing.T) {
 	m := loaded(t, cfg, "alpha/active.md")
 	m, _ = press(m, "o")
 	v := ansi.Strip(m.View().Content)
-	if !strings.Contains(v, "plandeck › by project") || !strings.Contains(v, "╭─ ALPHA ") || strings.Contains(v, "╭─ ACTIVE ") {
+	if !strings.Contains(v, "plandeck › by project") || !strings.Contains(v, "╭─ alpha ") || strings.Contains(v, "╭─ ACTIVE ") {
 		t.Errorf("by project:\n%s", v)
 	}
 	if it, _ := m.list.SelectedItem().(item); it.p.Rel != "alpha/active.md" {
