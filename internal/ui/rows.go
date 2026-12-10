@@ -155,7 +155,7 @@ func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
 // Its Render is never called, listBody draws the rows.
 func listDelegate() list.DefaultDelegate {
 	d := list.NewDefaultDelegate()
-	d.SetHeight(2)
+	d.SetHeight(3)
 	d.SetSpacing(0)
 	return d
 }
@@ -166,8 +166,9 @@ type rowSpan struct {
 	opens, closes bool
 }
 
-// spans lays the rows out: two lines each, plus one for the box top it opens and one for the box
-// bottom it closes. With sections off the rows are one box.
+// spans lays the rows out: a top line (the box top it opens, else a blank line that separates it
+// from the row above), two lines, and one for the box bottom it closes. With sections off the
+// rows are one box.
 func spans(items []list.Item, sections bool) []rowSpan {
 	status := func(i int) string { return items[i].(item).p.Status }
 	sp := make([]rowSpan, len(items))
@@ -175,10 +176,7 @@ func spans(items []list.Item, sections bool) []rowSpan {
 	for i := range items {
 		r := rowSpan{start: line, opens: i == 0 || (sections && status(i) != status(i-1)),
 			closes: i == len(items)-1 || (sections && status(i) != status(i+1))}
-		r.end = line + 2
-		if r.opens {
-			r.end++
-		}
+		r.end = line + 3
 		if r.closes {
 			r.end++
 		}
@@ -188,16 +186,17 @@ func spans(items []list.Item, sections bool) []rowSpan {
 }
 
 // scroll returns the first body line to show so row sel is on screen in h lines. When the first
-// line is not a box top the renderer draws the box top over it, so sel's title stays off it.
+// line is not a box top the renderer draws the box top over it: that is a row's blank top line,
+// so sel's title stays visible.
 func scroll(sp []rowSpan, sel, top, h int) int {
 	if len(sp) == 0 || h <= 0 {
 		return 0
 	}
 	sel = min(max(sel, 0), len(sp)-1)
 	total := sp[len(sp)-1].end
-	hi := sp[sel].start // highest top that still shows the row's first line
-	if !sp[sel].opens && hi > 0 && h > 1 {
-		hi-- // that line would be covered by the sticky box top
+	hi := sp[sel].start // highest top that still shows the row's title
+	if !sp[sel].opens && h == 1 {
+		hi++ // the blank top line alone would hide the row
 	}
 	top = max(top, sp[sel].end-h)
 	top = min(top, hi)
@@ -223,14 +222,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	top = scroll(sp, l.Index(), top, h)
 	inner := w - 4 // "│ " and " │"
 
-	pathW, dateW := 0, 6
-	for _, it := range items {
-		p := it.(item).p
-		pathW = max(pathW, ansi.StringWidth(strings.TrimSuffix(p.Rel, ".md")))
-		if !p.Created.IsZero() && p.Created.Year() != time.Now().Year() {
-			dateW = 11
-		}
-	}
+	pathW, dateW := metaCols(items)
 	pathW = min(pathW, (w-2)*40/100)
 
 	frame := lipgloss.NewStyle().Foreground(rs.NormalDesc.GetForeground())
@@ -282,7 +274,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 			}
 			date = c.Format(layout)
 		}
-		meta := path + strings.Repeat(" ", pathW-ansi.StringWidth(path)) + "  " + faint.Render(fmt.Sprintf("%*s", dateW, date))
+		meta := faint.Render(path + strings.Repeat(" ", pathW-ansi.StringWidth(path)) + "  " + fmt.Sprintf("%*s", dateW, date))
 		if prs := prMarks(x.p, x.states); prs != "" {
 			meta += "  " + prs
 		}
@@ -299,6 +291,8 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		var rows []string
 		if r.opens {
 			rows = append(rows, boxTop(x.p.Status))
+		} else {
+			rows = append(rows, frame.Render("│"+strings.Repeat(" ", w-2)+"│"))
 		}
 		for _, ln := range lines {
 			rows = append(rows, side.Render("│")+" "+ln+strings.Repeat(" ", max(0, inner-ansi.StringWidth(ln)))+" "+side.Render("│"))
@@ -321,6 +315,42 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// metaCols is the widest path among items and the date column's width: 11 when any plan is from
+// another year, else 6.
+func metaCols(items []list.Item) (pathW, dateW int) {
+	dateW = 6
+	for _, it := range items {
+		p := it.(item).p
+		pathW = max(pathW, ansi.StringWidth(strings.TrimSuffix(p.Rel, ".md")))
+		if !p.Created.IsZero() && p.Created.Year() != time.Now().Year() {
+			dateW = 11
+		}
+	}
+	return pathW, dateW
+}
+
+// fitWidth is the box width at which listBody truncates none of the items' rows.
+func fitWidth(items []list.Item) int {
+	pathW, dateW := metaCols(items)
+	w := (pathW*100+39)/40 + 2 // listBody caps the path column at 40% of w-2
+	for _, it := range items {
+		x := it.(item)
+		head := ansi.StringWidth(x.p.Title)
+		if tag := need(x.p, x.states, x.status, x.ended); tag != "" {
+			head += 2 + ansi.StringWidth(tag)
+		}
+		meta := pathW + 2 + dateW
+		if prs := prMarks(x.p, x.states); prs != "" {
+			meta += 2 + ansi.StringWidth(prs)
+		}
+		if _, ok := x.panes[x.p.Label()]; ok {
+			meta += 2 + ansi.StringWidth("▶ pane")
+		}
+		w = max(w, max(head, meta)+4) // "│ " and " │"
+	}
+	return w
 }
 
 // sectionLabel is a section box's title: the status and how many plans have it, cut to max.

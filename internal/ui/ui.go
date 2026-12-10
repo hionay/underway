@@ -64,6 +64,7 @@ var (
 	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close ritual"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 	keyAgent   = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch agent"))
+	keyPreview = key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "hide/show preview"))
 
 	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped", "u": "draft"}
 )
@@ -191,6 +192,7 @@ type Model struct {
 	width     int // the terminal's, from the last WindowSizeMsg
 	height    int
 	top       int                    // the list's first body line on screen
+	noPreview bool                   // the user hid the preview beside the list
 	rs        list.DefaultItemStyles // row colours, per theme
 	retro     bool                   // the monthly retro is due: it is the 1st
 	help      *viewport.Model        // non-nil while the help screen is open
@@ -660,6 +662,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sgen++
 			m.gen++
 			return m, m.load()
+		case key.Matches(msg, keyPreview):
+			m.noPreview = !m.noPreview
+			return m, nil
 		case key.Matches(msg, keyAll):
 			m.all = !m.all
 			m.gen++
@@ -1073,7 +1078,11 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 	var md []string
 	why, dec := p.Section("Why"), p.Section("Decisions")
 	if why == "" && dec == "" { // plans not written to the template: show the whole body
-		md = append(md, strings.TrimSpace(p.Body))
+		body := strings.TrimSpace(p.Body)
+		if rest, ok := strings.CutPrefix(body, "# "+p.Title); ok && (rest == "" || rest[0] == '\n') {
+			body = strings.TrimSpace(rest) // the title is already on the first line
+		}
+		md = append(md, body)
 	}
 	for _, st := range [][2]string{{"Why", why}, {"Decisions", dec}} {
 		if st[1] != "" {

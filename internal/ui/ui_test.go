@@ -833,6 +833,20 @@ func TestSplitPreview(t *testing.T) {
 		t.Errorf("preview did not follow the selection to %q:\n%s", next.Title, r)
 	}
 
+	m, _ = press(m, "p")
+	if m.listWidth() != m.contentWidth() || strings.Contains(right(m), next.Title) {
+		t.Errorf("p left the preview up: listWidth %d", m.listWidth())
+	}
+	m, _ = press(m, "p")
+	if m.listWidth() != lw || !strings.Contains(right(m), next.Title) {
+		t.Errorf("p again did not bring the preview back: listWidth %d", m.listWidth())
+	}
+
+	md := m.detailContent(plan.Plan{Title: "Echo plan", Body: "# Echo plan\n\nSome text."}, 80, "")
+	if n := strings.Count(ansi.Strip(md), "Echo plan"); n != 1 {
+		t.Errorf("preview shows the title %d times:\n%s", n, ansi.Strip(md))
+	}
+
 	tm, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = tm.(Model)
 	if m.listWidth() != 116 {

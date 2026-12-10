@@ -173,7 +173,10 @@ func TestDateColumnAligned(t *testing.T) {
 		lines := strings.Split(listBody(l, rs, 0, 80, 30), "\n")
 		end := -1
 		for i := range items {
-			line := ansi.Strip(lines[2+2*i]) // top, then title and meta per row
+			line := ansi.Strip(lines[2+3*i]) // box top or blank separator, then title and meta per row
+			if i > 0 && strings.Trim(ansi.Strip(lines[3*i]), "│ ") != "" {
+				t.Fatalf("row %d: no blank line above it: %q", i, ansi.Strip(lines[3*i]))
+			}
 			c := items[i].(item).p.Created
 			d := c.Format("Jan 2")
 			if c.Year() != now.Year() {
@@ -193,6 +196,23 @@ func TestDateColumnAligned(t *testing.T) {
 	check(append(items, mk("p/old", time.Date(now.Year()-1, 12, 9, 0, 0, 0, 0, time.Local))))
 }
 
+// TestFitWidth: at fitWidth no row is cut, one column less cuts the widest.
+func TestFitWidth(t *testing.T) {
+	items := []list.Item{
+		item{p: plan.Plan{Title: "A rather long plan title that sets the width", Rel: "p/a.md", Status: "active"}},
+		item{p: plan.Plan{Title: "Short", Rel: "project/a-fairly-long-slug.md", Status: "active"}},
+	}
+	rs := dragon.itemStyles(true)
+	l := list.New(items, listDelegate(), 200, 30)
+	w := fitWidth(items)
+	if body := ansi.Strip(listBody(l, rs, 0, w, 30)); strings.Contains(body, "…") {
+		t.Errorf("cut at fitWidth %d:\n%s", w, body)
+	}
+	if body := ansi.Strip(listBody(l, rs, 0, w-1, 30)); !strings.Contains(body, "…") {
+		t.Errorf("nothing cut at %d, fitWidth %d is too wide:\n%s", w-1, w, body)
+	}
+}
+
 func TestScroll(t *testing.T) {
 	mk := func(status string, n int) []list.Item {
 		var out []list.Item
@@ -204,8 +224,8 @@ func TestScroll(t *testing.T) {
 	items := append(append(mk("active", 2), mk("draft", 5)...), mk("done", 1)...)
 	sp := spans(items, true)
 	total := sp[len(sp)-1].end
-	if total != 22 {
-		t.Fatalf("total %d, want 22", total)
+	if total != 27 {
+		t.Fatalf("total %d, want 27", total)
 	}
 	for _, c := range []struct {
 		name          string
@@ -219,8 +239,8 @@ func TestScroll(t *testing.T) {
 		{name: "resize clamps", sel: 0, top: 99, h: 6, want: 0},
 		{name: "resize clamps to the tail", sel: 7, top: 99, h: 6, want: total - 6},
 		{name: "row taller than the body shows its top", sel: 2, top: 0, h: 2, want: sp[2].start},
-		{name: "one-line body shows the row, not a sticky top", sel: 4, top: 0, h: 1, want: sp[4].start},
-		{name: "mid row keeps its box top line free", sel: 4, top: 0, h: 6, wantFn: func(top int) bool { return top <= sp[4].start-1 && sp[4].end <= top+6 }, wantFnMessage: "row 4 hidden or under the sticky top"},
+		{name: "one-line body shows the title, not the blank top line", sel: 4, top: 0, h: 1, want: sp[4].start + 1},
+		{name: "mid row keeps its box top line free", sel: 4, top: 0, h: 6, wantFn: func(top int) bool { return top <= sp[4].start && sp[4].end <= top+6 }, wantFnMessage: "row 4 hidden or under the sticky top"},
 	} {
 		got := scroll(sp, c.sel, c.top, c.h)
 		if c.wantFn != nil {
