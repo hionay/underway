@@ -30,6 +30,7 @@ var (
 
 	bold                                     = lipgloss.NewStyle().Bold(true)
 	faint, green, red, yellow, cyan, magenta lipgloss.Style
+	accent, keyStyle                         lipgloss.Style
 	needStyle, statusStyle                   map[string]lipgloss.Style
 	stateMark                                map[string]string
 )
@@ -40,6 +41,7 @@ func init() { setTheme(dragon) }
 func setTheme(p palette) {
 	fg := func(c color.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
 	faint, green, red, yellow, cyan, magenta = fg(p.dim), fg(p.green), fg(p.red), fg(p.yellow), fg(p.aqua), fg(p.violet)
+	accent, keyStyle = fg(p.accent), fg(p.blue).Bold(true)
 	needStyle = map[string]lipgloss.Style{
 		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "no log line": yellow, "close": green, "run": green,
 	}
@@ -47,22 +49,12 @@ func setTheme(p palette) {
 	stateMark = map[string]string{"OPEN": green.Render("●"), "MERGED": magenta.Render("✓"), "CLOSED": red.Render("✕")}
 }
 
+// listStyles keeps the filter input's look; the list's own chrome is never drawn.
 func (p palette) listStyles(dark bool) list.Styles {
 	s := list.DefaultStyles(dark)
-	s.Title = s.Title.Background(p.blue).Foreground(p.bg)
-	s.Spinner = s.Spinner.Foreground(p.dim)
 	s.Filter.Cursor.Color = p.fg
 	s.Filter.Focused.Prompt = s.Filter.Focused.Prompt.Foreground(p.yellow)
 	s.Filter.Blurred.Prompt = s.Filter.Focused.Prompt
-	s.StatusBar = s.StatusBar.Foreground(p.dim)
-	s.StatusEmpty = s.StatusEmpty.Foreground(p.dim)
-	s.StatusBarActiveFilter = s.StatusBarActiveFilter.Foreground(p.fg)
-	s.StatusBarFilterCount = s.StatusBarFilterCount.Foreground(p.dim)
-	s.NoItems = s.NoItems.Foreground(p.dim)
-	s.ArabicPagination = s.ArabicPagination.Foreground(p.dim)
-	s.ActivePaginationDot = s.ActivePaginationDot.Foreground(p.dim)
-	s.InactivePaginationDot = s.InactivePaginationDot.Foreground(p.subtle)
-	s.DividerDot = s.DividerDot.Foreground(p.subtle)
 	return s
 }
 

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"bytes"
 	"slices"
 	"strings"
 	"testing"
@@ -140,24 +139,20 @@ func TestRowFits(t *testing.T) {
 		ghpr.Key(p.Repo, p.PRs[0]): {State: "MERGED"},
 		ghpr.Key(p.Repo, p.PRs[1]): {State: "MERGED"},
 	}
-	d := newDelegate(dragon, true)
+	rs := dragon.itemStyles(true)
 	for _, w := range []int{12, 20} { // narrower than the tag needs
-		l := list.New([]list.Item{item{p: p, states: states}}, d, w, 10)
-		var b bytes.Buffer
-		d.Render(&b, l, 0, l.Items()[0])
-		for s := range strings.SplitSeq(b.String(), "\n") {
+		l := list.New([]list.Item{item{p: p, states: states}}, listDelegate(), w, 10)
+		for s := range strings.SplitSeq(listBody(l, rs, 0, w, 10), "\n") {
 			if ansi.StringWidth(s) > w {
 				t.Errorf("width %d: line %q too wide", w, ansi.Strip(s))
 			}
 		}
 	}
-	l := list.New([]list.Item{item{p: p, states: states}}, d, 72, 10)
-	var b bytes.Buffer
-	d.Render(&b, l, 0, l.Items()[0])
-	lines := strings.Split(b.String(), "\n")
-	// one row is the whole page: frame top with its section, title, meta, frame bottom
+	l := list.New([]list.Item{item{p: p, states: states}}, listDelegate(), 72, 10)
+	lines := strings.Split(listBody(l, rs, 0, 72, 10), "\n")
+	// one row is the whole body: frame top with its section, title, meta, frame bottom
 	if len(lines) != 4 || !strings.HasPrefix(ansi.Strip(lines[0]), "╭─ ACTIVE 1 ─") || !strings.HasPrefix(ansi.Strip(lines[3]), "╰─") {
-		t.Fatalf("%d lines: %q", len(lines), b.String())
+		t.Fatalf("%d lines: %q", len(lines), lines)
 	}
 	for _, s := range lines {
 		if w := ansi.StringWidth(s); w != 72 {
@@ -167,8 +162,88 @@ func TestRowFits(t *testing.T) {
 	if head := ansi.Strip(lines[1]); !strings.HasSuffix(head, "close │") || !strings.Contains(head, "…") {
 		t.Errorf("title line %q", head)
 	}
-	if meta := ansi.Strip(lines[2]); !strings.Contains(meta, "web/session-timeouts-cleanup  ") || !strings.Contains(meta, "checkout#41 ✓") {
+	meta := ansi.Strip(lines[2])
+	if !strings.Contains(meta, "web/session-timeouts-cleanup  ") || !strings.Contains(meta, "checkout#41 ✓") || strings.Contains(meta, "active") {
 		t.Errorf("meta line %q", meta)
+	}
+}
+
+// TestDateColumnAligned: the date ends in the same column on every row, and a plan from
+// another year widens the column for all of them.
+func TestDateColumnAligned(t *testing.T) {
+	now := time.Now()
+	day := func(back int) time.Time { return time.Date(now.Year(), 6, 20-back, 0, 0, 0, 0, time.Local) }
+	mk := func(rel string, c time.Time) list.Item {
+		return item{p: plan.Plan{Title: rel, Rel: rel + ".md", Status: "draft", Created: c}}
+	}
+	items := []list.Item{mk("p/a", day(0)), mk("p/longer-slug", day(1)), mk("q/x", day(10)), mk("p/mid-one", day(11))}
+	rs := dragon.itemStyles(true)
+	check := func(items []list.Item) {
+		t.Helper()
+		l := list.New(items, listDelegate(), 80, 30)
+		lines := strings.Split(listBody(l, rs, 0, 80, 30), "\n")
+		end := -1
+		for i := range items {
+			line := ansi.Strip(lines[2+2*i]) // top, then title and meta per row
+			c := items[i].(item).p.Created
+			d := c.Format("Jan 2")
+			if c.Year() != now.Year() {
+				d = c.Format("Jan 2 2006")
+			}
+			at := strings.Index(line, d)
+			if at < 0 {
+				t.Fatalf("no date %q in %q", d, line)
+			}
+			if end >= 0 && at+len(d) != end {
+				t.Errorf("row %d: date ends at %d, row 0 at %d: %q", i, at+len(d), end, line)
+			}
+			end = at + len(d)
+		}
+	}
+	check(items)
+	check(append(items, mk("p/old", time.Date(now.Year()-1, 12, 9, 0, 0, 0, 0, time.Local))))
+}
+
+func TestScroll(t *testing.T) {
+	mk := func(status string, n int) []list.Item {
+		var out []list.Item
+		for range n {
+			out = append(out, item{p: plan.Plan{Status: status}})
+		}
+		return out
+	}
+	items := append(append(mk("active", 2), mk("draft", 5)...), mk("done", 1)...)
+	sp := spans(items, true)
+	total := sp[len(sp)-1].end
+	if total != 22 {
+		t.Fatalf("total %d, want 22", total)
+	}
+	for _, c := range []struct {
+		name          string
+		sel, top, h   int
+		want          int
+		wantFn        func(top int) bool
+		wantFnMessage string
+	}{
+		{name: "first row", sel: 0, top: 0, h: 6, want: 0},
+		{name: "last row", sel: 7, top: 0, h: 6, want: total - 6},
+		{name: "resize clamps", sel: 0, top: 99, h: 6, want: 0},
+		{name: "resize clamps to the tail", sel: 7, top: 99, h: 6, want: total - 6},
+		{name: "row taller than the body shows its top", sel: 2, top: 0, h: 2, want: sp[2].start},
+		{name: "one-line body shows the row, not a sticky top", sel: 4, top: 0, h: 1, want: sp[4].start},
+		{name: "mid row keeps its box top line free", sel: 4, top: 0, h: 6, wantFn: func(top int) bool { return top <= sp[4].start-1 && sp[4].end <= top+6 }, wantFnMessage: "row 4 hidden or under the sticky top"},
+	} {
+		got := scroll(sp, c.sel, c.top, c.h)
+		if c.wantFn != nil {
+			if !c.wantFn(got) {
+				t.Errorf("%s: top %d: %s", c.name, got, c.wantFnMessage)
+			}
+		} else if got != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
+	}
+	if got := scroll(nil, 0, 5, 6); got != 0 {
+		t.Errorf("empty: got %d", got)
 	}
 }
 

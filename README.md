@@ -7,21 +7,23 @@ plandeck is a terminal app for working with Claude Code from plans. Each piece o
 You don't type shell commands or slash commands. The only typing left is talking to Claude inside its pane.
 
 ```
-  plandeck
+  plandeck                                                             4 plans
+  ╭─ ACTIVE 2 ───────────────────────────────────────────────────────────────╮
+  │ Checkout retries                                               ci failed │
+  │ web/checkout-retries   Dec 2  #39 ● ✗ci                                  │
+  │ Faster search index                                                      │
+  │ api/search-index       Dec 5  #41 ✓  #44 ● …ci approved  ▶ pane          │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+  ╭─ READY 1 ────────────────────────────────────────────────────────────────╮
+  │ Billing export to CSV                                                run │
+  │ api/billing-export    Nov 20                                             │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+  ╭─ DRAFT 1 ────────────────────────────────────────────────────────────────╮
+  │ Onboarding checklist                                                     │
+  │ web/onboarding         Dec 8                                             │
+  ╰──────────────────────────────────────────────────────────────────────────╯
 
-  Checkout retries                                  ci failed
-  active   web/checkout-retries  Dec 2  #39 ● ✗ci
-
-  Billing export to CSV                                   run
-  ready    api/billing-export  Nov 20
-
-  Onboarding checklist
-  draft    web/onboarding  Dec 8
-
-  Faster search index
-  active   api/search-index  Dec 5  #41 ✓  #44 ● …ci approved  ▶ pane
-
-  4 plans · enter detail · g continue · v review · c close · ? more
+  enter detail · g continue · v review · c close             ? help · q quit
 ```
 
 ## How it works
@@ -130,7 +132,7 @@ The first time you launch something for a project, plandeck asks you to pick the
 | `c` | close checklist |
 | `R` | refresh plans, PRs and panes |
 | `A` | show done and dropped plans too |
-| `?` | all keys |
+| `?` | all keys (esc closes) |
 | `q` | quit |
 
 The plan keys (`g` `G` `a` `c` `h` `e` `r` `d` `x` `u`, your actions and `tab`) also work in the detail view, on the open plan. There `ctrl+u` and `ctrl+d` scroll half a page. The bottom line shows the keys that fit the selected plan's status; `?` lists them all.
