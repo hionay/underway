@@ -638,7 +638,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if i < 0 {
 			return m, nil
 		}
-		m.footer = ""
+		m.footer, m.quitArmed = "", false
 		if i == m.list.Index() { // a click on the selected row opens it, like enter
 			it, _ := m.list.SelectedItem().(item)
 			cmd := m.openDetail(it.p)
@@ -727,7 +727,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateForm(msg)
 	}
 	var cmd tea.Cmd
+	was := m.list.FilterState()
 	m.list, cmd = m.list.Update(msg)
+	if was != list.Unfiltered && m.list.FilterState() == list.Unfiltered { // catch up the order held while filtering
+		cmd = tea.Batch(cmd, m.reorder(false))
+	}
 	return m, cmd
 }
 

@@ -135,9 +135,9 @@ func (i item) group() string {
 	return i.p.Status
 }
 
-// path is a row's path column: the slug in the by-project view, where the box names the project.
-func (i item) path() string {
-	if i.byProject {
+// path is a row's path column: the slug in project boxes, which name the project; else project/slug.
+func (i item) path(boxed bool) string {
+	if i.byProject && boxed {
 		return i.p.Slug
 	}
 	return strings.TrimSuffix(i.p.Rel, ".md")
@@ -263,7 +263,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	top = scroll(sp, l.Index(), top, h)
 	inner := w - 4 // "│ " and " │"
 
-	pathW, stW, now := min(pathCol(items), (w-2)*40/100), statusCol(items), time.Now()
+	pathW, stW, now := min(pathCol(items, sections), (w-2)*40/100), statusCol(items), time.Now()
 
 	frame := lipgloss.NewStyle().Foreground(rs.NormalDesc.GetForeground())
 	boxTop := func(group string) string {
@@ -305,7 +305,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 			head += strings.Repeat(" ", max(2, inner-ansi.StringWidth(head)-ansi.StringWidth(tag))) + needStyle[tag].Bold(true).Render(tag)
 		}
 
-		path := ansi.Truncate(x.path(), pathW, "…")
+		path := ansi.Truncate(x.path(sections), pathW, "…")
 		meta := faint.Render(path + strings.Repeat(" ", pathW-ansi.StringWidth(path)))
 		if stW > 0 { // the box no longer says the status
 			meta += "  " + styleOf(x.p.Status).Render(fmt.Sprintf("%-*s", stW, x.p.Status))
@@ -356,10 +356,10 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 // dateW is the width of the last-touched column: ago's longest text, "11mo ago".
 const dateW = 8
 
-// pathCol is the widest path among items.
-func pathCol(items []list.Item) (pathW int) {
+// pathCol is the widest path among items, as path(boxed) draws them.
+func pathCol(items []list.Item, boxed bool) (pathW int) {
 	for _, it := range items {
-		pathW = max(pathW, ansi.StringWidth(it.(item).path()))
+		pathW = max(pathW, ansi.StringWidth(it.(item).path(boxed)))
 	}
 	return pathW
 }
@@ -420,7 +420,7 @@ func rowPRs(p plan.Plan, states map[string]ghpr.PR) string {
 
 // fitWidth is the box width at which listBody truncates none of the items' rows.
 func fitWidth(items []list.Item) int {
-	pathW, stW := pathCol(items), statusCol(items)
+	pathW, stW := pathCol(items, true), statusCol(items)
 	w := (pathW*100+39)/40 + 2 // listBody caps the path column at 40% of w-2
 	for _, it := range items {
 		x := it.(item)

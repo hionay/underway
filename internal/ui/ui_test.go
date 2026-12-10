@@ -1019,3 +1019,27 @@ func TestGroupByProject(t *testing.T) {
 		t.Errorf("back by status:\n%s", v)
 	}
 }
+
+// TestGroupByProjectFiltered: o under an applied filter, then esc, leaves the rows in project
+// order at once, and a filtered row keeps its project in the path.
+func TestGroupByProjectFiltered(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m = typeFilter(m, "a")
+	m, _ = press(m, "enter")
+	m, _ = press(m, "o")
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "alpha/") && !strings.Contains(v, "beta/") {
+		t.Errorf("filtered rows lost their project:\n%s", v)
+	}
+	m, _ = press(m, "esc")
+	var got, want []string
+	for _, it := range m.list.Items() {
+		got = append(got, it.(item).p.Rel)
+	}
+	for _, p := range rank(m.plans, m.states, m.status, m.ended, true) {
+		want = append(want, p.Rel)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("after esc: got %v, want %v", got, want)
+	}
+}
