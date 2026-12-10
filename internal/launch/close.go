@@ -29,12 +29,22 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 		}
 		steps = append(steps, Step{"set status: done in " + p.Rel, func(context.Context) error { return plan.SetStatus(p.Path, "done") }})
 	}
-	git := func(args ...string) Step {
-		args = append([]string{"-C", checkout}, args...)
+	gitIn := func(dir string, args ...string) Step {
+		args = append([]string{"-C", dir}, args...)
 		return Step{"git " + strings.Join(args, " "), func(ctx context.Context) error {
 			_, err := r.Output(ctx, "git", args...)
 			return err
 		}}
+	}
+	git := func(args ...string) Step { return gitIn(checkout, args...) }
+	// Commit just this plan file in the plans repo; an empty commit would fail and stop the checklist.
+	root := filepath.Dir(filepath.Dir(p.Path)) // root/<project>/<slug>.md
+	if _, err := r.Output(ctx, "git", "-C", root, "rev-parse", "--is-inside-work-tree"); err == nil {
+		out, err := r.Output(ctx, "git", "-C", root, "status", "--porcelain", "--", p.Rel)
+		if len(steps) > 0 || (err == nil && len(strings.TrimSpace(string(out))) > 0) {
+			steps = append(steps, gitIn(root, "add", "--", p.Rel),
+				gitIn(root, "commit", "-m", "chore("+filepath.Base(filepath.Dir(p.Path))+"): close "+p.Slug, "--", p.Rel))
+		}
 	}
 	if exists(Worktree(checkout, p.Slug)) {
 		steps = append(steps, git("worktree", "remove", filepath.Join(".claude", "worktrees", p.Slug)))
