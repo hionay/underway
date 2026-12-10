@@ -544,14 +544,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case autoMsg:
 		m.autoBusy = false
 		label := msg.p.Project + "/" + msg.p.Slug
-		switch {
-		case msg.p.Rel == "":
+		if msg.p.Rel == "" {
 			if msg.err != nil {
 				m.footer = "error: " + msg.err.Error()
 			}
 			return m, nil
-		case msg.err != nil:
-			m.autoSkip[msg.p.Rel] = true
+		}
+		// a started plan is skipped too: a pane closed before claude made the worktree must not restart every tick
+		m.autoSkip[msg.p.Rel] = true
+		if msg.err != nil {
 			m.footer = "auto-run skipped " + label + ": " + msg.err.Error()
 			return m, nil
 		}
