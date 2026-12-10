@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fake rex for the demo recording: one agent pane for api/search-index and its screen.
+case "$2" in
+ls) echo '{"blocks":[{"block_id":"block:7","label":"api/search-index"}]}' ;;
+capture) printf '%s\n' "● Removing the ILIKE fallback from records/search.go" "  ⎿  Updated records/search.go with 4 additions and 31 removals" "● Bash(go test ./records/...)" "  ⎿  ok  acme/api/records  1.92s" "● Pushed. Waiting for CI on #44." ;;
+*) exit 1 ;;
+esac

@@ -2,34 +2,24 @@
 
 **One screen for every plan you're working on, and one key press for every step of it.**
 
-plandeck is a terminal app for working with Claude Code from plans. Each piece of work starts as a markdown plan file. Claude writes it with you, a Claude agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows all of those plans with live PR states, and it starts Claude for you with the right prompt, in the right directory, in a Rex pane next to the app.
+plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows every plan with live PR states and starts Claude for you in a Rex pane, with the right prompt in the right directory.
 
-You don't type shell commands or slash commands. The only typing left is talking to Claude inside its pane.
+![plandeck: the list, grouping by project, the detail view and help](docs/demo.gif)
 
-```
-  plandeck                                                2 need you · 4 plans
-  ╭─ ACTIVE 2 ───────────────────────────────────────────────────────────────╮
-  │ Checkout retries                                               ci failed │
-  │ web/checkout-retries    1d ago  #39 ● ✗ci                                │
-  │                                                                          │
-  │ Faster search index                                                      │
-  │ api/search-index         today  2 merged  #44 ● …ci approved  ▶ pane     │
-  ╰──────────────────────────────────────────────────────────────────────────╯
-  ╭─ READY 1 ────────────────────────────────────────────────────────────────╮
-  │ Billing export to CSV                                                run │
-  │ api/billing-export      2w ago                                           │
-  ╰──────────────────────────────────────────────────────────────────────────╯
-  ╭─ DRAFT 1 ────────────────────────────────────────────────────────────────╮
-  │ Onboarding checklist                                                     │
-  │ web/onboarding          3d ago                                           │
-  ╰──────────────────────────────────────────────────────────────────────────╯
+## Install
 
-  enter detail · g continue · v review · c close             ? help · q quit
+```sh
+go install github.com/hionay/plandeck/cmd/plandeck@latest
+plandeck
 ```
 
-## How it works
+You need macOS, Rex for panes, `claude` with the `plan-write`, `plan-retro` and `steward` skills, `gh` logged in, and `git`. Outside Rex, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`.
 
-A plan is a file in `~/plans/<project>/<slug>.md`. Its front matter holds the state the app reads; the body is ordinary markdown.
+Keep it running in a pinned Rex tab. The first time you launch something for a project, plandeck asks for the project's checkout and remembers it.
+
+## Plans
+
+A plan is `~/plans/<project>/<slug>.md`. The app reads the front matter; the body is ordinary markdown.
 
 ```markdown
 ---
@@ -46,162 +36,112 @@ blocked_by: []         # slugs of plans that must be done first
 - 2026-12-08 Captured.
 ```
 
-There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change shows up within a few seconds, open detail view included. Open PRs are checked again every minute, and `R` refetches everything. When a `gh` call fails, the last known state stays and the header says how old it is (`PRs 8m old`).
+The files and GitHub are the only state. Edits show up within a few seconds; open PRs are rechecked every minute.
 
-Plans that need you come first, then the most recently touched (the date of the last Log line), and the tag at the right of the title says why: `fix front matter`, `agent asks`, `close` (every PR merged), `ci failed`, `changes requested`, `no log line`, or `run` (ready and not blocked). Drafts never get a tag. When a plan changes into `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` while plandeck runs, it sends a terminal notification (OSC 9, `plandeck: <project>/<slug>: <tag>`); what was already true at startup stays quiet.
+## From draft to done
 
-`agent asks` means the last line of a ready or active plan's `## Log` is `- YYYY-MM-DD ASK: <question>`. It goes away once any later Log line is written. For agents to use it, add something like this to the Plans section of your CLAUDE.md: "Stuck on a decision only I can make: add `- YYYY-MM-DD ASK: <question>` to the plan's Log and stop. After I answer, add a Log line with the answer before going on."
+1. **`n` capture.** Pick a project, type a slug, a title and an optional idea for `## Why`. You get a draft.
+2. **`w` write.** Claude runs `/plan-write` in a new pane and asks what it needs. `e` opens the file in `$EDITOR`.
+3. **`r` approve.** Only you mark a plan ready, done or dropped.
+4. **`g` run.** plandeck checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` in a pane labelled `<project>/<slug>`, or continues if the worktree exists. `G` runs it in the background.
+5. **`enter` watch.** The detail view shows the plan, its PRs, the last Log lines and a live tail of the pane. `a` jumps into the pane.
+6. **`s` / `v` shepherd.** `s` sends `/steward` so the agent watches CI and review until merge. `v` starts a separate review pass.
+7. **`h` hand over.** When context runs long, the agent writes a Log line and stops; plandeck starts a fresh pane that continues from it.
+8. **`c` close.** Once every PR is merged, a checklist marks the plan done, removes the worktree and branch, and closes the pane. It shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 
-`no log line` means the plan's agent pane (labelled `<project>/<slug>`) closed and the plan's last Log line is still the one it had when plandeck first saw the pane. It goes away when a Log line is written or the pane comes back. plandeck keeps this in memory only, so a restart forgets it. A row counts merged PRs (`2 merged`) and lists the rest; closed ones show only in the detail view, which lists every PR. Each PR shows `●` open, `✓` merged or `✕` closed; on open PRs `✗ci` means failed checks, `…ci` running checks, and `changes` or `approved` the review decision. The owner is left out when it's the plan repo's owner. A PR written as `owner/repo#n` is looked up in that repo. While you type a filter the order stays put.
+On the 1st of the month the header says `retro due · m`.
 
-A plan moves through these steps, and every arrow is a key in the app:
+## Reading the list
 
-```mermaid
-flowchart LR
-    N["n<br/>new draft"] --> W["w<br/>Claude writes it with you"]
-    W --> R["r<br/>mark ready"]
-    R --> G["g<br/>agent builds it in a worktree"]
-    G --> S["s / v<br/>steward the PR, review it"]
-    S --> H["h<br/>hand over to a fresh session"]
-    H --> S
-    S --> C["c<br/>close: done, clean up"]
+Plans that need you come first, then the most recently touched. The tag on the right says why (drafts never get one):
+
+| Tag | Meaning |
+|-----|---------|
+| `run` | ready and not blocked |
+| `agent asks` | ready or active, and the last Log line is `- YYYY-MM-DD ASK: <question>` |
+| `ci failed` / `changes requested` | on an open PR |
+| `close` | active, and every PR is merged |
+| `no log line` | the agent's pane closed without writing to the Log |
+| `fix front matter` | the front matter is missing or invalid |
+
+A plan that turns `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` sends a terminal notification. PRs show `●` open, `✓` merged, `✕` closed, plus `✗ci` / `…ci` and `changes` / `approved` on open ones. `▶ pane` means the agent's pane is open. A PR written as `owner/repo#n` is looked up in that repo. If `gh` fails, the last known state stays and the header shows its age.
+
+To let agents ask, add this to your CLAUDE.md:
+
 ```
-
-## A plan from start to finish
-
-1. **Capture it.** Press `n`, pick the project, type a slug, a title and, if you like, the idea behind it, which goes under `## Why`. You get a draft in `~/plans/<project>/`.
-2. **Write it.** Press `w`. A new pane opens with `claude "/plan-write <slug>"`, and Claude asks you what it needs before filling in Why, Decisions and the PR split. Press `e` whenever you want the file in `$EDITOR`.
-3. **Approve it.** Press `r` to set it `ready`. Only you do this: agents never mark a plan ready, done or dropped.
-4. **Run it.** Press `g`. plandeck checks the plan first (it must be ready, nothing in `blocked_by` can still be open, and the checkout's `origin` must match `repo`), asks for extra Claude args such as `--model sonnet`, then opens a pane labelled `<project>/<slug>` running `claude "implement <plan>" -w <slug>`. `G` runs the same thing in the background instead.
-5. **Watch it.** The row shows `▶ pane` while the agent runs, and each PR's state fills in as GitHub answers. Press `enter` for the detail view: the plan's Why and Decisions, its PRs, the last Log lines, and a live tail of the agent's pane. Press `a` to jump into the pane and talk to it.
-6. **Shepherd the PR.** Press `s` to send `/steward` into the agent's pane, so the session that opened the PR watches CI and review comments until it merges. Press `v` for a separate `code-reviewer` pass in a fresh pane.
-7. **Hand over when context runs long.** Press `h`. The agent is asked to write one Log line with what's done and what's left, then stop. When that line appears, plandeck closes the pane and starts a fresh one that continues from it.
-8. **Close it.** Once every PR is merged, press `c`. A checklist shows each step with the exact command before it runs:
-
-   ```
-   Close api/search-index.md
-
-   ✓ set status: done in api/search-index.md
-   > git -C ~/code/api worktree remove .claude/worktrees/search-index
-     git -C ~/code/api branch -d worktree-search-index
-     rex block close block:7
-
-   enter run the > step · esc leave
-   ```
-
-   Each step runs when you press `enter`, and the checklist stops at the first failure. Nothing is forced: a worktree with uncommitted changes or a branch with unmerged commits is reported and left alone.
-
-On the 1st of the month the list title reminds you to press `m`, which runs `/plan-retro` in a new pane.
-
-## Install
-
-```sh
-go install github.com/hionay/plandeck/cmd/plandeck@latest
-plandeck
+Stuck on a decision only I can make: add `- YYYY-MM-DD ASK: <question>` to the plan's Log and stop. After I answer, add a Log line with the answer before going on.
 ```
-
-Keep it running in a pinned Rex tab so you never have to start it again.
-
-You need:
-
-- **macOS** and **Rex** for panes. Outside Rex, plandeck still works: Claude takes over the terminal until it exits, then the app comes back.
-- **`claude`** (Claude Code), with the `plan-write`, `plan-retro` and `steward` skills the prompts call.
-- **`gh`**, logged in, for PR states. Without it, PRs show `?` and everything else works.
-- **`git`**.
-
-The first time you launch something for a project, plandeck asks you to pick the project's main checkout in a folder picker, checks that its `origin` matches the plan's `repo`, and remembers it.
 
 ## Keys
 
 | Key | What it does |
 |-----|--------------|
-| `j` `k` | move |
+| `j` `k` / wheel | move |
 | `/` | filter |
-| `enter` | detail view, with a live tail of the agent's pane |
-| `n` | new draft |
-| `e` | open the plan in `$EDITOR` |
-| `w` | write the plan with Claude (`/plan-write`) |
-| `r` `d` `x` `u` | set ready, done, dropped or back to draft (asks first) |
-| `g` | run, or continue if the worktree exists, in a pane |
-| `G` | run in the background |
-| `a` | focus the agent's pane |
-| `s` | steward: send `/steward` to the agent |
-| `v` | review the branch in a new pane |
-| `h` | hand over to a fresh session |
-| `m` | monthly retro |
-| `tab` | switch the agent for new-pane actions (`claude`, then your `[agents]`) |
+| `enter` / click | detail view (click selects, a second click opens) |
+| `n` `e` `w` | new draft, edit, write with Claude |
+| `r` `d` `x` `u` | set ready, done, dropped, draft |
+| `g` `G` | run in a pane, in the background |
+| `a` `s` `v` `h` | focus pane, steward, review, hand over |
 | `c` | close checklist |
-| `R` | refresh plans, PRs and panes |
-| `A` | show done and dropped plans too |
-| `p` | hide or show the preview beside the list (terminals 140+ columns wide) |
-| `o` | group the list by project or by status |
-| `?` | all keys (esc closes) |
-| `q` | quit |
+| `m` | monthly retro |
+| `o` | group by project or status |
+| `p` | hide the preview (140+ columns) |
+| `A` | show done and dropped |
+| `R` | refresh |
+| `tab` | switch agent |
+| `?` | all keys |
 
-The plan keys (`g` `G` `a` `c` `h` `e` `r` `d` `x` `u`, your actions and `tab`) also work in the detail view, on the open plan. There `ctrl+u` and `ctrl+d` scroll half a page. The bottom line shows the keys that fit the selected plan's status; `?` lists them all.
+Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d` `x` `u` ask first. Shift-drag selects text (Option-drag in some macOS terminals).
 
-The mouse works too: the wheel moves the selection (or scrolls the detail view and help), a click selects a row, and a click on the selected row opens it. To select text while plandeck reads the mouse, hold Shift while dragging (Option in some macOS terminals).
+## Config
 
-## Your own actions
-
-The `w`, `s`, `v` and `m` keys are prompt actions, defined as data. You can change them or add your own in `~/.config/plandeck/config.toml`, which is created on first run:
+`~/.config/plandeck/config.toml` is created on first run. `w`, `s`, `v` and `m` are prompt actions; change them or add your own:
 
 ```toml
-plans_dir = "~/plans"       # PLANS_DIR wins when it's set
-
-[projects]                  # filled in by the folder picker
-api = "/Users/you/code/api"
+plans_dir = "~/plans"       # PLANS_DIR wins
 
 [[actions]]
 key = "t"
 name = "tests"
-where = "agent-pane"        # send into the running agent's pane
+where = "agent-pane"        # or "new-pane"
 prompt = "Run the tests for {path} and fix what fails."
 
-[[actions]]
-key = "w"                   # same key as a built-in: replaces it
-name = "write"
-where = "new-pane"          # start a fresh claude in the plan's worktree, or its checkout
-prompt = "/plan-write {slug}"
-effort = "high"
-model = "opus"
+[projects]                  # filled in by the folder picker; fix paths here
+api = "~/src/api"
 ```
 
-`{slug}` and `{path}` are filled in from the selected plan. When a new slash command joins your workflow, it's one `[[actions]]` entry, not a code change.
+`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan. An action on `w`, `s`, `v` or `m` replaces the built-in one; `j k l f q / ? n e r d x u g G a R A c h p` are taken. New-pane actions accept `effort` and `model`.
 
-### Other agents
-
-New-pane actions can start another agent CLI instead of Claude. Define it under `[agents]` and give each action you want to run there a prompt for it:
+To run new-pane actions with another agent CLI, define it and give each action a prompt for it. `tab` switches agents and the header shows any agent other than Claude; each start of the app begins on Claude.
 
 ```toml
 [agents.agy]
-cmd = ["env", "GOOGLE_CLOUD_PROJECT=my-project", "agy", "-i"]   # the prompt is added last
+cmd = ["env", "AGY_PROFILE=work", "agy", "-i"]   # the prompt is added last
 
 [[actions]]
 key = "v"
 name = "review"
 where = "new-pane"
-prompt = "Review this branch against main for {path}: run one code-reviewer pass and report the findings. Do not fix anything."
+prompt = "Review this branch against main for {path}."
 [actions.agents]
-agy = "Review this branch against main for {path}: read the plan, run git diff main...HEAD, and report findings ranked by severity. Change nothing."
+agy = "Review this branch against main for {path}. Change nothing."
 ```
 
-`tab` cycles the agent and the list title shows it (`plandeck · agy`). Every start of the app begins on `claude`. Under another agent, an action without a prompt for that agent is refused rather than run with Claude, and `g`, `G` and `h` are refused too: they need `claude -w` and your CLAUDE.md plan rules. `s` and other `agent-pane` actions send into whatever is running in the pane. `effort` is passed to every agent, `model` only to Claude, and the pane is labelled `<project>/<slug>:<action>@<agent>`.
+Under another agent, actions without a prompt for it are refused, and so are `g`, `G` and `h`. `effort` goes to every agent, `model` only to Claude.
 
 ## For scripts and agents
 
-Two commands work without the app, for shells, hooks and agents:
-
 ```sh
-plandeck ls [project] [-a]       # one line per plan with PR states; -a includes done and dropped
-plandeck new <slug> [title...]   # create a draft for the current repo or folder, print its path
+plandeck ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
+plandeck new <slug> [title...]   # create a draft, print its path
 ```
 
-`plandeck new` takes the project name from the checkout's directory and `repo` from its `origin`, so an agent can run it from any worktree. Outside a git repo it uses the current folder's name and leaves `repo` empty, so for a new idea you can `mkdir todo && cd todo && plandeck new mvp` and `git init` there later.
+`new` takes the project from the checkout's folder name and `repo` from `origin`, so it works from any worktree. Outside a git repo it uses the current folder's name and leaves `repo` empty.
 
 ## Good to know
 
-- **Squash merges:** `git branch -d` refuses a squash-merged branch, so the close checklist stops at that step. Press `s` to skip it and go on to the pane close, then delete that branch yourself.
-- **Ignored files:** removing a worktree also deletes its gitignored files, such as a local `.env`.
-- **Handover timing:** the pane closes on the first change to the plan's Log. Avoid editing that plan by hand while a handover is waiting.
-- **Plan edits are committed only on close:** if `~/plans` is a git repo, the close checklist commits that plan file (and only it). Commit other edits yourself.
+- `git branch -d` refuses a squash-merged branch. In the close checklist, `s` skips that step.
+- Removing a worktree deletes its ignored files too, such as `.env`.
+- A handover closes the pane on the plan's next Log change, so don't edit that plan by hand meanwhile.
+- If `~/plans` is a git repo, closing commits that plan file. Commit other edits yourself.
