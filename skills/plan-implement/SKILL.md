@@ -12,6 +12,7 @@ Implement the plan `$ARGUMENTS`. plandeck started you in the plan's own git work
 1. **Read the plan** in full. Its `status` must be `ready` or `active`; for any other status, stop and say which one it has. If `## Log` shows work already done, continue from its last line instead of starting over.
 2. **Check what landed.** Before splitting the work into PRs, look at `gh pr list --state merged --limit 10` and `git log` so you don't redo merged work.
 3. **Build it** as the plan says: one logical change per PR, in the order of `## PRs` if the plan has one. Run the plan's `## Verify` commands before opening each PR.
+   If a PR needs an earlier one merged first, open the earlier one, add a Log line saying the next PR waits for that merge, and stop. The next session continues after the merge.
 4. **Keep the plan current.** In the plan file, change only the front matter and `## Log`. Log lines always go at the end of `## Log`; plandeck reads only the last one.
    - Opening a PR: add its number to `prs` (`owner/repo#n` for a PR in another repo) and set `status: active`.
    - Before you stop, for any reason: add one line `- YYYY-MM-DD <what changed and what is left>` to `## Log`. plandeck continues from that line next time and flags a closed pane without one.
