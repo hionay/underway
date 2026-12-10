@@ -645,6 +645,12 @@ func TestNotify(t *testing.T) {
 	if alerted() {
 		t.Error("alert repeated with no change")
 	}
+	m.states[key] = ghpr.PR{State: ghpr.Unknown}
+	alerted()
+	m.states[key] = ghpr.PR{State: "OPEN", Checks: "fail"}
+	if alerted() {
+		t.Error("alert repeated after a failed gh call")
+	}
 	m.states[key] = ghpr.PR{State: "OPEN", Checks: "pass"}
 	alerted()
 	m.plans[0].Body = "## Log\n- 2026-12-10 ASK: which one?\n"

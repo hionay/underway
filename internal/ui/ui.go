@@ -319,6 +319,9 @@ func (m *Model) notify() tea.Cmd {
 			delete(m.tags, p.Rel)
 			continue
 		}
+		if slices.ContainsFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == ghpr.Unknown }) {
+			continue // a gh blip must not clear the tag, or the same failure alerts again on the next good poll
+		}
 		tag := need(p, m.states, m.status, m.ended)
 		if old, seen := m.tags[p.Rel]; seen && tag != old && alertTags[tag] {
 			cmds = append(cmds, tea.Raw(ansi.Notify("plandeck: "+p.Project+"/"+p.Slug+": "+tag)))
