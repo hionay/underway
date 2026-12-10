@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake gh for the demo recording: canned answers to `gh pr view <n> -R <repo> --json ...`.
+ok='{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}'
+case "$5#$3" in
+acme/api#41|acme/api#42|acme/web#51) echo '{"state":"MERGED","reviewDecision":"APPROVED","statusCheckRollup":['"$ok"']}' ;;
+acme/api#44) echo '{"state":"OPEN","reviewDecision":"APPROVED","statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""}]}' ;;
+acme/web#39) echo '{"state":"OPEN","reviewDecision":"","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"}]}' ;;
+acme/web#52) echo '{"state":"OPEN","reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":['"$ok"']}' ;;
+*) exit 1 ;;
+esac
