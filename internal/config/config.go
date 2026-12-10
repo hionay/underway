@@ -51,10 +51,10 @@ const (
 
 // Defaults are the built-in actions; a config entry with the same key replaces one.
 var Defaults = []Action{
-	{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {slug}", Effort: "high"},
+	{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {path}", Effort: "high"},
 	{Key: "s", Name: "steward", Where: AgentPane, Prompt: "/steward"}, // must run in the session that opened the PR
-	{Key: "v", Name: "review", Where: NewPane, Prompt: "Review this branch against main for {path}: run one code-reviewer pass and report the findings. Do not fix anything."},
-	{Key: "m", Name: "retro", Where: NewPane, Prompt: "/plan-retro"},
+	{Key: "v", Name: "review", Where: NewPane, Prompt: "Review this branch against main for {path} and report the findings. Do not fix anything."},
+	{Key: "m", Name: "retro", Where: NewPane, Prompt: "/plan-retro {plans}"},
 }
 
 // reserved are list and app keys an action may not take.
@@ -77,12 +77,12 @@ const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
 # Prompt actions. An entry with a built-in key (w s v m) replaces it.
 # where = "new-pane" starts claude in the plan's worktree, else its checkout;
 # where = "agent-pane" sends the prompt into the plan's running pane.
-# {slug} and {path} in prompt are replaced.
+# {slug}, {path} and {plans} (the plans folder) in prompt are replaced.
 # [[actions]]
 # key = "w"
 # name = "write"
 # where = "new-pane"
-# prompt = "/plan-write {slug}"
+# prompt = "/plan-write {path}"
 # effort = "high"
 
 # Agents for new-pane actions; tab switches between them. claude is built in.

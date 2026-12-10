@@ -58,6 +58,9 @@ func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, pan
 	return nil
 }
 
+// implement starts a run and a continue alike: the skill reads the Log to tell which.
+const implement = "/plan-implement "
+
 // Run builds the run or continue start, mirroring pgo: continue when the worktree exists.
 func Run(p plan.Plan, checkout string, bg bool, extra []string) Target {
 	wt := Worktree(checkout, p.Slug)
@@ -65,14 +68,14 @@ func Run(p plan.Plan, checkout string, bg bool, extra []string) Target {
 	switch {
 	case exists(wt):
 		t.Dir = wt
-		t.Argv = []string{"claude", "continue " + p.Path + " from its last Log line"}
+		t.Argv = []string{"claude", implement + p.Path}
 		if bg {
 			t.Argv = []string{"claude", "--bg", t.Argv[1]}
 		}
 	case bg:
-		t.Argv = []string{"claude", "--bg", "-w", p.Slug, "implement " + p.Path}
+		t.Argv = []string{"claude", "--bg", "-w", p.Slug, implement + p.Path}
 	default:
-		t.Argv = []string{"claude", "implement " + p.Path, "-w", p.Slug}
+		t.Argv = []string{"claude", implement + p.Path, "-w", p.Slug}
 	}
 	t.Argv = append(t.Argv, extra...)
 	return t
@@ -126,13 +129,13 @@ func Action(a config.Action, ag config.Agent, p plan.Plan, checkout string) (Tar
 	return t, nil
 }
 
-// Prompt fills {slug} and {path} in the action's prompt.
+// Prompt fills {slug}, {path} and {plans} in the action's prompt.
 func Prompt(a config.Action, p plan.Plan) string {
 	return fill(a.Prompt, p)
 }
 
 func fill(s string, p plan.Plan) string {
-	return strings.NewReplacer("{slug}", p.Slug, "{path}", p.Path).Replace(s)
+	return strings.NewReplacer("{slug}", p.Slug, "{path}", p.Path, "{plans}", filepath.Dir(filepath.Dir(p.Path))).Replace(s)
 }
 
 // Send runs an agent-pane action: the prompt goes into the plan's pane.

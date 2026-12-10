@@ -13,12 +13,14 @@ import (
 	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 	"github.com/hionay/plandeck/internal/ui"
+	"github.com/hionay/plandeck/skills"
 )
 
 const usage = `usage:
   plandeck                    start the TUI
   plandeck ls [project] [-a]  list plans (same output as plans)
   plandeck new <slug> [title] create a draft plan, print its path (same as plan)
+  plandeck install-skills [-f] install the Claude skills plandeck's actions call
 `
 
 func main() {
@@ -48,6 +50,12 @@ func mainErr(args []string) error {
 		return ls(context.Background(), os.Stdout, r, root, args[1:])
 	case "new":
 		return newPlan(context.Background(), os.Stdout, r, root, args[1:])
+	case "install-skills":
+		dest, err := skillsDir()
+		if err != nil {
+			return err
+		}
+		return installSkills(os.Stdout, skills.FS, dest, args[1:])
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return nil
