@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -77,8 +78,8 @@ func section(status string) int {
 	return len(sections)
 }
 
-// rank returns ps sorted by status section, then plans that need you first, then newest
-// created, then Rel.
+// rank returns ps sorted by status section, then plans that need you first, then most recently
+// touched, then Rel.
 func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]string) []plan.Plan {
 	out := slices.Clone(ps)
 	needs := make(map[string]bool, len(out))
@@ -95,7 +96,7 @@ func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]st
 			}
 			return 1
 		}
-		if c := b.Created.Compare(a.Created); c != 0 {
+		if c := b.Touched.Compare(a.Touched); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Rel, b.Rel)
@@ -104,8 +105,9 @@ func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]st
 }
 
 // prMarks is the PRs' part of a list row: a short ref and a colored state mark, plus CI and
-// review for open PRs. The owner is dropped when it is the plan repo's owner.
-func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
+// review for open PRs, for prs (some or all of p.PRs). The owner is dropped when it is the plan
+// repo's owner, or with no repo when every one of p.PRs shares it.
+func prMarks(p plan.Plan, prs []string, states map[string]ghpr.PR) string {
 	owner, _, _ := strings.Cut(p.Repo, "/")
 	if p.Repo == "" { // no single repo: drop the owner only when every PR shares it
 		for i, pr := range p.PRs {
@@ -118,7 +120,7 @@ func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
 		}
 	}
 	var out []string
-	for _, pr := range p.PRs {
+	for _, pr := range prs {
 		x, ok := states[ghpr.Key(p.Repo, pr)]
 		if !ok {
 			x.State = pending
@@ -222,8 +224,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	top = scroll(sp, l.Index(), top, h)
 	inner := w - 4 // "│ " and " │"
 
-	pathW, dateW := metaCols(items)
-	pathW = min(pathW, (w-2)*40/100)
+	pathW, now := min(pathCol(items), (w-2)*40/100), time.Now()
 
 	frame := lipgloss.NewStyle().Foreground(rs.NormalDesc.GetForeground())
 	boxTop := func(status string) string {
@@ -266,16 +267,8 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		}
 
 		path := ansi.Truncate(strings.TrimSuffix(x.p.Rel, ".md"), pathW, "…")
-		date := ""
-		if c := x.p.Created; !c.IsZero() {
-			layout := "Jan 2"
-			if c.Year() != time.Now().Year() {
-				layout = "Jan 2 2006"
-			}
-			date = c.Format(layout)
-		}
-		meta := faint.Render(path + strings.Repeat(" ", pathW-ansi.StringWidth(path)) + "  " + fmt.Sprintf("%*s", dateW, date))
-		if prs := prMarks(x.p, x.states); prs != "" {
+		meta := faint.Render(path + strings.Repeat(" ", pathW-ansi.StringWidth(path)) + "  " + fmt.Sprintf("%*s", dateW, ago(x.p.Touched, now)))
+		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += "  " + prs
 		}
 		if _, ok := x.panes[x.p.Label()]; ok {
@@ -317,23 +310,64 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	return strings.Join(out, "\n")
 }
 
-// metaCols is the widest path among items and the date column's width: 11 when any plan is from
-// another year, else 6.
-func metaCols(items []list.Item) (pathW, dateW int) {
-	dateW = 6
+// dateW is the width of the last-touched column: ago's longest text, "11mo ago".
+const dateW = 8
+
+// pathCol is the widest path among items.
+func pathCol(items []list.Item) (pathW int) {
 	for _, it := range items {
-		p := it.(item).p
-		pathW = max(pathW, ansi.StringWidth(strings.TrimSuffix(p.Rel, ".md")))
-		if !p.Created.IsZero() && p.Created.Year() != time.Now().Year() {
-			dateW = 11
+		pathW = max(pathW, ansi.StringWidth(strings.TrimSuffix(it.(item).p.Rel, ".md")))
+	}
+	return pathW
+}
+
+// ago is how long before now t was, in calendar days: "today", "3d ago", "5w ago", "4mo ago",
+// "2y ago"; "" for a zero t.
+func ago(t, now time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	d := int(math.Round(day(now).Sub(day(t)).Hours() / 24))
+	switch {
+	case d < 1:
+		return "today"
+	case d < 14:
+		return fmt.Sprintf("%dd ago", d)
+	case d < 60:
+		return fmt.Sprintf("%dw ago", d/7)
+	case d < 365:
+		return fmt.Sprintf("%dmo ago", d/30)
+	}
+	return fmt.Sprintf("%dy ago", d/365)
+}
+
+// rowPRs is the PRs' part of a list row: merged ones as a faint count, then the open and not yet
+// known ones as prMarks shows them. Closed-unmerged ones are left out; the detail view lists all.
+func rowPRs(p plan.Plan, states map[string]ghpr.PR) string {
+	merged, open := 0, []string(nil)
+	for _, pr := range p.PRs {
+		switch states[ghpr.Key(p.Repo, pr)].State {
+		case "MERGED":
+			merged++
+		case "CLOSED":
+		default:
+			open = append(open, pr)
 		}
 	}
-	return pathW, dateW
+	var out []string
+	if merged > 0 {
+		out = append(out, faint.Render(fmt.Sprintf("%d merged", merged)))
+	}
+	if s := prMarks(p, open, states); s != "" {
+		out = append(out, s)
+	}
+	return strings.Join(out, "  ")
 }
 
 // fitWidth is the box width at which listBody truncates none of the items' rows.
 func fitWidth(items []list.Item) int {
-	pathW, dateW := metaCols(items)
+	pathW := pathCol(items)
 	w := (pathW*100+39)/40 + 2 // listBody caps the path column at 40% of w-2
 	for _, it := range items {
 		x := it.(item)
@@ -342,7 +376,7 @@ func fitWidth(items []list.Item) int {
 			head += 2 + ansi.StringWidth(tag)
 		}
 		meta := pathW + 2 + dateW
-		if prs := prMarks(x.p, x.states); prs != "" {
+		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += 2 + ansi.StringWidth(prs)
 		}
 		if _, ok := x.panes[x.p.Label()]; ok {

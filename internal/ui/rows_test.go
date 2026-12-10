@@ -93,11 +93,11 @@ func withLog(p plan.Plan, log string) plan.Plan {
 func TestRank(t *testing.T) {
 	d := func(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, time.Local) }
 	ps := []plan.Plan{
-		{Rel: "p/a.md", Status: "draft", Created: d(1)},
-		{Rel: "p/b.md", Status: "draft", Created: d(8)},
-		{Rel: "p/c.md", Status: "ready", Created: time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local)},
+		{Rel: "p/a.md", Status: "draft", Created: d(9), Touched: d(1)}, // created last, touched first: sorts last
+		{Rel: "p/b.md", Status: "draft", Created: d(1), Touched: d(8)},
+		{Rel: "p/c.md", Status: "ready", Touched: time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local)},
 		{Rel: "p/d.md", Status: plan.Invalid},
-		{Rel: "p/0e.md", Status: "draft", Created: d(8)},
+		{Rel: "p/0e.md", Status: "draft", Touched: d(8)},
 	}
 	var got []string
 	for _, p := range rank(ps, nil, nil, nil) {
@@ -115,7 +115,7 @@ func TestPRMarks(t *testing.T) {
 		ghpr.Key("o/r", "o/a#4"): {State: "MERGED", Checks: "fail", Review: "APPROVED"},
 		ghpr.Key("o/r", "x/b#5"): {State: "CLOSED"},
 	}
-	if got, want := ansi.Strip(prMarks(p, states)), "#1 ● ✗ci changes  a#4 ✓  x/b#5 ✕  #6 …"; got != want {
+	if got, want := ansi.Strip(prMarks(p, p.PRs, states)), "#1 ● ✗ci changes  a#4 ✓  x/b#5 ✕  #6 …"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -152,48 +152,74 @@ func TestRowFits(t *testing.T) {
 		t.Errorf("title line %q", head)
 	}
 	meta := ansi.Strip(lines[2])
-	if !strings.Contains(meta, "web/session-timeouts-cleanup  ") || !strings.Contains(meta, "checkout#41 ✓") || strings.Contains(meta, "active") {
+	if !strings.Contains(meta, "web/session-timeouts-cleanup  ") || !strings.Contains(meta, "2 merged") || strings.Contains(meta, "checkout") || strings.Contains(meta, "active") {
 		t.Errorf("meta line %q", meta)
 	}
 }
 
-// TestDateColumnAligned: the date ends in the same column on every row, and a plan from
-// another year widens the column for all of them.
+// TestDateColumnAligned: the last-touched date ends in the same column on every row, and rows
+// are separated by a blank line.
 func TestDateColumnAligned(t *testing.T) {
 	now := time.Now()
-	day := func(back int) time.Time { return time.Date(now.Year(), 6, 20-back, 0, 0, 0, 0, time.Local) }
-	mk := func(rel string, c time.Time) list.Item {
-		return item{p: plan.Plan{Title: rel, Rel: rel + ".md", Status: "draft", Created: c}}
+	mk := func(rel string, back int) list.Item {
+		return item{p: plan.Plan{Title: rel, Rel: rel + ".md", Status: "draft", Touched: now.AddDate(0, 0, -back)}}
 	}
-	items := []list.Item{mk("p/a", day(0)), mk("p/longer-slug", day(1)), mk("q/x", day(10)), mk("p/mid-one", day(11))}
-	rs := dragon.itemStyles(true)
-	check := func(items []list.Item) {
-		t.Helper()
-		l := list.New(items, listDelegate(), 80, 30)
-		lines := strings.Split(listBody(l, rs, 0, 80, 30), "\n")
-		end := -1
-		for i := range items {
-			line := ansi.Strip(lines[2+3*i]) // box top or blank separator, then title and meta per row
-			if i > 0 && strings.Trim(ansi.Strip(lines[3*i]), "│ ") != "" {
-				t.Fatalf("row %d: no blank line above it: %q", i, ansi.Strip(lines[3*i]))
-			}
-			c := items[i].(item).p.Created
-			d := c.Format("Jan 2")
-			if c.Year() != now.Year() {
-				d = c.Format("Jan 2 2006")
-			}
-			at := strings.Index(line, d)
-			if at < 0 {
-				t.Fatalf("no date %q in %q", d, line)
-			}
-			if end >= 0 && at+len(d) != end {
-				t.Errorf("row %d: date ends at %d, row 0 at %d: %q", i, at+len(d), end, line)
-			}
-			end = at + len(d)
+	items := []list.Item{mk("p/a", 0), mk("p/longer-slug", 3), mk("q/x", 20), mk("p/mid-one", 300)}
+	l := list.New(items, listDelegate(), 80, 30)
+	lines := strings.Split(listBody(l, dragon.itemStyles(true), 0, 80, 30), "\n")
+	end := -1
+	for i, d := range []string{"today", "3d ago", "2w ago", "10mo ago"} {
+		line := ansi.Strip(lines[2+3*i]) // box top or blank separator, then title and meta per row
+		if i > 0 && strings.Trim(ansi.Strip(lines[3*i]), "│ ") != "" {
+			t.Fatalf("row %d: no blank line above it: %q", i, ansi.Strip(lines[3*i]))
+		}
+		at := strings.Index(line, d)
+		if at < 0 {
+			t.Fatalf("no date %q in %q", d, line)
+		}
+		if end >= 0 && at+len(d) != end {
+			t.Errorf("row %d: date ends at %d, row 0 at %d: %q", i, at+len(d), end, line)
+		}
+		end = at + len(d)
+	}
+}
+
+func TestAgo(t *testing.T) {
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.Local)
+	for back, want := range map[int]string{0: "today", -2: "today", 1: "1d ago", 13: "13d ago", 14: "2w ago", 59: "8w ago", 60: "2mo ago", 364: "12mo ago", 365: "1y ago", 800: "2y ago"} {
+		if got := ago(now.AddDate(0, 0, -back), now); got != want {
+			t.Errorf("%d days back: got %q, want %q", back, got, want)
 		}
 	}
-	check(items)
-	check(append(items, mk("p/old", time.Date(now.Year()-1, 12, 9, 0, 0, 0, 0, time.Local))))
+	if got := ago(time.Time{}, now); got != "" {
+		t.Errorf("zero: got %q", got)
+	}
+	for _, s := range []string{"13d ago", "8w ago", "11mo ago", "12mo ago"} {
+		if len(s) > dateW {
+			t.Errorf("%q is wider than dateW %d", s, dateW)
+		}
+	}
+}
+
+func TestRowPRs(t *testing.T) {
+	p := plan.Plan{Repo: "o/r", PRs: []string{"1", "2", "3", "4", "5"}}
+	states := map[string]ghpr.PR{
+		ghpr.Key("o/r", "1"): {State: "MERGED"},
+		ghpr.Key("o/r", "2"): {State: "MERGED"},
+		ghpr.Key("o/r", "3"): {State: "CLOSED"},
+		ghpr.Key("o/r", "4"): {State: "OPEN", Review: "APPROVED"},
+	}
+	if got, want := ansi.Strip(rowPRs(p, states)), "2 merged  #4 ● approved  #5 …"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// the owner is dropped by the whole list, not just the PRs left on the row
+	q := plan.Plan{PRs: []string{"a/x#1", "b/y#2"}}
+	if got, want := ansi.Strip(rowPRs(q, map[string]ghpr.PR{ghpr.Key("", "a/x#1"): {State: "MERGED"}})), "1 merged  b/y#2 …"; got != want {
+		t.Errorf("mixed owners: got %q, want %q", got, want)
+	}
+	if got := rowPRs(plan.Plan{}, nil); got != "" {
+		t.Errorf("no PRs: got %q", got)
+	}
 }
 
 // TestFitWidth: at fitWidth no row is cut, one column less cuts the widest.
@@ -258,7 +284,7 @@ func TestScroll(t *testing.T) {
 
 func TestPRMarksNoRepo(t *testing.T) {
 	for prs, want := range map[string]string{"o/a#1 o/b#2": "a#1 …  b#2 …", "o/a#1 x/b#2": "o/a#1 …  x/b#2 …"} {
-		if got := ansi.Strip(prMarks(plan.Plan{PRs: strings.Fields(prs)}, nil)); got != want {
+		if got := ansi.Strip(prMarks(plan.Plan{PRs: strings.Fields(prs)}, strings.Fields(prs), nil)); got != want {
 			t.Errorf("%s: got %q, want %q", prs, got, want)
 		}
 	}

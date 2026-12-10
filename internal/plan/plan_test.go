@@ -137,6 +137,9 @@ func TestCreated(t *testing.T) {
 	if want := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local); !p.Created.Equal(want) {
 		t.Errorf("active: %v, want %v", p.Created, want)
 	}
+	if want := time.Date(2026, 1, 2, 0, 0, 0, 0, time.Local); !p.Touched.Equal(want) {
+		t.Errorf("active touched: %v, want %v", p.Touched, want)
+	}
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "p", "x.md"), 0o755); err != nil { // a dir named x.md fails to read
 		t.Fatal(err)
@@ -164,8 +167,8 @@ func TestCreated(t *testing.T) {
 	if want := time.Date(2026, 3, 4, 0, 0, 0, 0, time.Local); !got["dated"].Created.Equal(want) {
 		t.Errorf("dated: %v", got["dated"].Created)
 	}
-	if !got["undated"].Created.Equal(t0) {
-		t.Errorf("undated: %v", got["undated"].Created)
+	if !got["undated"].Created.Equal(t0) || !got["undated"].Touched.Equal(t0) {
+		t.Errorf("undated: created %v, touched %v", got["undated"].Created, got["undated"].Touched)
 	}
 	if x := got["x"]; x.Status != Invalid || !x.Created.IsZero() {
 		t.Errorf("x: %+v", x)

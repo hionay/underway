@@ -25,10 +25,9 @@ func (m Model) keyGroups() []keyGroup {
 	km := m.list.KeyMap
 	return []keyGroup{
 		{"Navigate", []key.Binding{km.CursorUp, km.CursorDown, km.PrevPage, km.NextPage, km.GoToStart, km.GoToEnd, km.Filter, keyOpen, keyBack,
-			key.NewBinding(key.WithKeys("ctrl+u", "ctrl+d"), key.WithHelp("ctrl+u/d", "scroll detail"))}},
+			key.NewBinding(key.WithKeys("ctrl+u", "ctrl+d"), key.WithHelp("ctrl+u/d", "scroll detail")), keyPreview, keyHelp, km.Quit}},
 		{"Plan", []key.Binding{keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyAll, keyRefresh}},
 		{"Agent", agent},
-		{"App", []key.Binding{keyPreview, keyHelp, km.Quit}},
 	}
 }
 
