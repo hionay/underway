@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/panes"
 	"github.com/hionay/plandeck/internal/run"
@@ -49,7 +50,7 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 	if exists(Worktree(checkout, p.Slug)) {
 		steps = append(steps, git("worktree", "remove", filepath.Join(".claude", "worktrees", p.Slug)))
 	}
-	branch := "worktree-" + p.Slug
+	branch := Branch(p.Slug)
 	if _, err := r.Output(ctx, "git", "-C", checkout, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		steps = append(steps, git("branch", "-d", branch))
 	}
@@ -62,15 +63,19 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 const handoverPrompt = "Handover: add one line to the ## Log of %s with what is done and what is left, then stop. A fresh session continues from that line."
 
 // Handover sends the handover prompt to p's pane, waits until p's Log changes,
-// closes the pane and starts the continue launch in a new one. ctx bounds the wait;
-// on timeout the pane is left open.
-func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, poll time.Duration) error {
+// closes the pane and starts the continue launch in a new one, under the agent the pane runs.
+// ctx bounds the wait; on timeout the pane is left open.
+func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, agents map[string]config.Agent, poll time.Duration) error {
 	if !exists(Worktree(checkout, p.Slug)) { // without one, Run would start a fresh implement, not a continue
 		return fmt.Errorf("handover: %s has no worktree to continue in", p.Slug)
 	}
-	id, _, err := pane(ctx, r, "handover", p)
+	id, name, err := pane(ctx, r, "handover", p)
 	if err != nil {
 		return err
+	}
+	ag, ok := agents[name]
+	if !ok {
+		return fmt.Errorf("handover: %s runs under %s, which is not in the config", p.Slug, name)
 	}
 	before, err := logOf(p)
 	if err != nil {
@@ -93,7 +98,7 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, p
 	if err := panes.Close(ctx, r, id); err != nil {
 		return err
 	}
-	_, err = Start(ctx, r, Run(p, checkout, false, nil))
+	_, err = Start(ctx, r, Run(p, checkout, ag, false, nil))
 	return err
 }
 

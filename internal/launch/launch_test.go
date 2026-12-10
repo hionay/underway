@@ -48,9 +48,9 @@ func TestArgv(t *testing.T) {
 		t    Target
 		want string
 	}{
-		{Run(p, co, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s"},
-		{Run(p, co, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s --model sonnet"},
-		{Run(p, co, true, nil), "(" + co + ") claude --bg -w s /plan-implement " + path},
+		{Run(p, co, claude, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s"},
+		{Run(p, co, claude, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s --model sonnet"},
+		{Run(p, co, claude, true, nil), "(" + co + ") claude --bg -w s /plan-implement " + path},
 		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write " + path},
 		{act(review, agy), "rex split --cwd " + co + " --label proj/s:review@agy --json -- sh -c " + hold + " sh env X=1 agy -i --effort high a " + path},
 		{act(review, claude), "rex split --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --effort high --model opus c " + path},
@@ -67,8 +67,21 @@ func TestArgv(t *testing.T) {
 		}
 	}
 
+	g := Run(p, co, agy, false, []string{"--x"})
+	if g.Label != "proj/s@agy" || g.Dir != Worktree(co, "s") || g.Bg || !slices.Equal(g.Argv[:4], []string{"env", "X=1", "agy", "-i"}) || g.Argv[5] != "--x" || len(g.Argv) != 6 {
+		t.Errorf("agy run: %+v", g)
+	}
+	for _, want := range []string{"# Plan implement", "Implement the plan `" + path + "`"} {
+		if !strings.Contains(g.Argv[4], want) {
+			t.Errorf("agy prompt lacks %q", want)
+		}
+	}
+	if !strings.HasPrefix(g.Argv[4], "# Plan implement") || strings.Contains(g.Argv[4], "$ARGUMENTS") || strings.Contains(g.Argv[4], "disable-model-invocation") {
+		t.Errorf("agy prompt head %q", g.Argv[4][:40])
+	}
+
 	// Argv elements, not just the joined line: the prompt is one argument.
-	if got := Run(p, co, false, nil).Argv; !slices.Equal(got, []string{"claude", "/plan-implement " + path, "-w", "s"}) {
+	if got := Run(p, co, claude, false, nil).Argv; !slices.Equal(got, []string{"claude", "/plan-implement " + path, "-w", "s"}) {
 		t.Errorf("fresh argv %q", got)
 	}
 
@@ -76,7 +89,7 @@ func TestArgv(t *testing.T) {
 	if err := os.MkdirAll(wt, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	c := Run(p, co, false, nil)
+	c := Run(p, co, claude, false, nil)
 	if c.Dir != wt || !slices.Equal(c.Argv, []string{"claude", "/plan-implement " + path}) {
 		t.Errorf("continue: dir %s argv %q", c.Dir, c.Argv)
 	}

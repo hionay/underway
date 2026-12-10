@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 )
@@ -259,6 +260,46 @@ func TestCloseCommitsPlan(t *testing.T) {
 	})
 }
 
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestAddWorktree(t *testing.T) {
+	co, _ := scratch(t) // also sets the git env
+	ctx := context.Background()
+	wt := Worktree(co, "n")
+	for i, step := range []func(){nil, nil, func() { git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "n")) }} {
+		if step != nil {
+			step()
+		}
+		if err := AddWorktree(ctx, run.Exec{}, co, "n"); err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+		if got := gitOut(t, wt, "branch", "--show-current"); got != "worktree-n" {
+			t.Fatalf("call %d: branch %q", i, got)
+		}
+	}
+
+	// With a remote, the branch starts at its default branch, not at an unpushed local commit.
+	bare := t.TempDir()
+	git(t, bare, "init", "-q", "--bare", "-b", "main")
+	git(t, co, "remote", "add", "origin", bare)
+	git(t, co, "push", "-q", "origin", "main")
+	git(t, co, "remote", "set-head", "origin", "main")
+	git(t, co, "commit", "-q", "--allow-empty", "-m", "local only")
+	if err := AddWorktree(ctx, run.Exec{}, co, "m"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := gitOut(t, Worktree(co, "m"), "rev-parse", "HEAD"), gitOut(t, co, "rev-parse", "origin/main"); got != want {
+		t.Errorf("based on %s, want origin/main %s", got, want)
+	}
+}
+
 func TestHandover(t *testing.T) {
 	t.Setenv("REX_BLOCK", "block:me")
 	co, p := scratch(t)
@@ -275,8 +316,10 @@ func TestHandover(t *testing.T) {
 		}}
 	}
 
+	claude := config.Agent{Name: "claude", Cmd: []string{"claude"}}
+	agents := map[string]config.Agent{"claude": claude}
 	r := agent(true)
-	if err := Handover(context.Background(), r, p, co, time.Millisecond); err != nil {
+	if err := Handover(context.Background(), r, p, co, agents, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -292,16 +335,46 @@ func TestHandover(t *testing.T) {
 	r = agent(false)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if err := Handover(ctx, r, p, co, time.Millisecond); err == nil || !strings.Contains(err.Error(), "pane left open") {
+	if err := Handover(ctx, r, p, co, agents, time.Millisecond); err == nil || !strings.Contains(err.Error(), "pane left open") {
 		t.Errorf("timeout: got %v", err)
 	}
 	if n := len(r.Calls()); n != 2 {
 		t.Errorf("acted after timeout: %q", r.Calls())
 	}
 
+	// A pane under another agent restarts under that agent.
+	agy := config.Agent{Name: "agy", Cmd: []string{"agy", "-i"}}
+	other := func(label string) *run.Fake {
+		return &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+			switch {
+			case name == "rex" && args[1] == "ls":
+				return []byte(`{"blocks":[{"block_id":"block:9","label":"` + label + `"}]}`), nil
+			case name == "rex" && args[1] == "send":
+				return nil, plan.AppendLog(p.Path, time.Now(), "done "+label)
+			}
+			return nil, nil
+		}}
+	}
+	r = other("proj/s@agy")
+	if err := Handover(context.Background(), r, p, co, map[string]config.Agent{"claude": claude, "agy": agy}, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Calls()[3]; !strings.HasPrefix(got, "rex split --cwd "+wt+" --label proj/s@agy --json -- sh -c "+hold+" sh agy -i # Plan implement") {
+		t.Errorf("agy restart: %.200s", got)
+	}
+	r = other("proj/s@gone")
+	if err := Handover(context.Background(), r, p, co, agents, time.Millisecond); err == nil || !strings.Contains(err.Error(), "gone") {
+		t.Errorf("unknown agent: %v", err)
+	}
+	for _, c := range r.Calls() {
+		if strings.HasPrefix(c, "rex block send") {
+			t.Errorf("sent to an agent not in the config: %q", c)
+		}
+	}
+
 	git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "s"))
 	r = agent(true)
-	if err := Handover(context.Background(), r, p, co, time.Millisecond); err == nil || len(r.Calls()) != 0 {
+	if err := Handover(context.Background(), r, p, co, agents, time.Millisecond); err == nil || len(r.Calls()) != 0 {
 		t.Errorf("no worktree: got %v, calls %q", err, r.Calls())
 	}
 }

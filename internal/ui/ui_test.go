@@ -496,14 +496,15 @@ func TestAgentSwitch(t *testing.T) {
 	if h := firstLine(m.View().Content); !strings.Contains(h, "· agy") {
 		t.Fatalf("header %q", h)
 	}
-	for _, k := range []string{"g", "G", "h"} {
-		var cmd tea.Cmd
-		m, cmd = press(m, k)
-		if want := k + " runs claude only for now · tab switches back to claude"; m.footer != want || cmd != nil {
-			t.Errorf("%s: footer %q, cmd %v", k, m.footer, cmd != nil)
-		}
+	m, cmd := press(m, "G")
+	if want := "G runs claude only · tab switches back to claude"; m.footer != want || cmd != nil {
+		t.Errorf("G: footer %q, cmd %v", m.footer, cmd != nil)
 	}
-	m, cmd := press(m, "w")
+	m2, _ := m.Update(argsMsg{p: m.plans[0], checkout: "/co", ag: cfg.Agents["agy"]})
+	if v := m2.(Model).View().Content; !strings.Contains(v, "under agy") || !strings.Contains(v, "Extra agy args") {
+		t.Errorf("args form under agy:\n%s", v)
+	}
+	m, cmd = press(m, "w")
 	if cmd == nil {
 		t.Fatal("w: no cmd")
 	}
