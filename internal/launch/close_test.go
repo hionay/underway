@@ -91,7 +91,7 @@ func TestClose(t *testing.T) {
 		for _, s := range steps {
 			cmds = append(cmds, s.Cmd)
 		}
-		want := []string{"set status: done in proj/s.md", "git -C " + co + " worktree remove .claude/worktrees/s", "git -C " + co + " branch -d worktree-s", "rex block close block:9"}
+		want := []string{"set status: done in proj/s.md", "git -C " + co + " worktree remove .claude/worktrees/s", "git -C " + co + " branch -d worktree-s", "close pane block:9"}
 		if !slices.Equal(cmds, want) {
 			t.Fatalf("steps\n%q\nwant\n%q", cmds, want)
 		}
