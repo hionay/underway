@@ -37,7 +37,7 @@ func exists(dir string) bool {
 // Preflight returns why p must not run, nil if it may. siblings are the plans of
 // p's project, done ones included; panes are pane ids by label.
 func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, panes map[string]string) error {
-	if _, ok := panes[p.Label()]; ok {
+	if _, _, ok := PaneOf(panes, p); ok {
 		return fmt.Errorf("%s already has a pane, press a to focus it", p.Slug)
 	}
 	if p.Status != "ready" && !(p.Status == "active" && hasWT) {
@@ -129,38 +129,53 @@ func Action(a config.Action, ag config.Agent, p plan.Plan, checkout string) (Tar
 	return t, nil
 }
 
-// Prompt fills {slug}, {path} and {plans} in the action's prompt.
-func Prompt(a config.Action, p plan.Plan) string {
-	return fill(a.Prompt, p)
-}
-
+// fill replaces {slug}, {path} and {plans} in an action's prompt.
 func fill(s string, p plan.Plan) string {
 	return strings.NewReplacer("{slug}", p.Slug, "{path}", p.Path, "{plans}", filepath.Dir(filepath.Dir(p.Path))).Replace(s)
 }
 
-// Send runs an agent-pane action: the prompt goes into the plan's pane.
+// PaneOf finds p's pane among panes (ids by label) and the agent it runs: "<label>" is claude,
+// "<label>@<agent>" another agent. Action panes ("<label>:review@agy") never match.
+func PaneOf(panes map[string]string, p plan.Plan) (id, agent string, ok bool) {
+	l := p.Label()
+	if id, ok := panes[l]; ok {
+		return id, config.Claude, true
+	}
+	for k, id := range panes {
+		if name, found := strings.CutPrefix(k, l+"@"); found && name != "" && !strings.ContainsAny(name, ":/@") {
+			return id, name, true
+		}
+	}
+	return "", "", false
+}
+
+// Send runs an agent-pane action: the prompt for the pane's agent goes into the plan's pane.
 func Send(ctx context.Context, r run.Runner, a config.Action, p plan.Plan) error {
-	id, err := pane(ctx, r, a.Name, p.Label())
+	id, agent, err := pane(ctx, r, a.Name, p)
 	if err != nil {
 		return err
 	}
-	return panes.Send(ctx, r, id, Prompt(a, p))
+	prompt, ok := a.PromptFor(agent)
+	if !ok {
+		return fmt.Errorf("%s has no %s prompt", a.Name, agent)
+	}
+	return panes.Send(ctx, r, id, fill(prompt, p))
 }
 
-// pane is the id of the pane labelled label; what names the caller in errors.
-func pane(ctx context.Context, r run.Runner, what, label string) (string, error) {
+// pane is the id and agent of p's pane; what names the caller in errors.
+func pane(ctx context.Context, r run.Runner, what string, p plan.Plan) (id, agent string, err error) {
 	if !panes.Available() {
-		return "", errors.New(what + " needs Rex: it sends into the plan's pane")
+		return "", "", errors.New(what + " needs Rex: it sends into the plan's pane")
 	}
 	ids, err := panes.Blocks(ctx, r)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	id, ok := ids[label]
+	id, agent, ok := PaneOf(ids, p)
 	if !ok {
-		return "", fmt.Errorf("%s: no pane labelled %s", what, label)
+		return "", "", fmt.Errorf("%s: no pane labelled %s", what, p.Label())
 	}
-	return id, nil
+	return id, agent, nil
 }
 
 // Start runs t in a pane: a new labelled pane, or detached for Bg (returning claude's output).

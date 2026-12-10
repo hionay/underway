@@ -315,7 +315,7 @@ func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
 func (m *Model) debrief(panes map[string]string) {
 	for _, p := range m.plans {
 		l := p.Label()
-		if _, on := panes[l]; on {
+		if _, _, on := launch.PaneOf(panes, p); on {
 			if _, seen := m.live[l]; !seen {
 				m.live[l] = p.LastLog()
 				delete(m.ended, l)
@@ -523,7 +523,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			clear(m.panes)
 			maps.Copy(m.panes, msg.panes)
 			cmd := m.setRows(false)                                                   // rows read the shared maps; this only reorders
-			if id, ok := m.panes[m.cur.Label()]; ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
+			if id, _, ok := launch.PaneOf(m.panes, m.cur); ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
 				return m, tea.Batch(cmd, m.capture(m.tailG, id, 0))
 			}
@@ -755,7 +755,7 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 		})
 		return cmd, true
 	case key.Matches(msg, keyFocus):
-		id, ok := m.panes[p.Label()]
+		id, _, ok := launch.PaneOf(m.panes, p)
 		if !ok {
 			m.footer = "no pane labelled " + p.Label()
 			return nil, true
@@ -938,7 +938,7 @@ func (m *Model) runAction(a config.Action, p plan.Plan) tea.Cmd {
 
 // hints are the status hints for p with this model's panes, actions and agents.
 func (m Model) hints(p plan.Plan) []key.Binding {
-	_, pane := m.panes[p.Label()]
+	_, _, pane := launch.PaneOf(m.panes, p)
 	return hints(p, pane, m.cfg.Actions, len(m.cfg.AgentNames()))
 }
 
@@ -1072,7 +1072,7 @@ func (m *Model) openDetail(p plan.Plan) tea.Cmd {
 	vp.KeyMap.Right.SetKeys("right")
 	m.detail, m.cur, m.tail = &vp, p, ""
 	m.renderDetail()
-	if id, ok := m.panes[p.Label()]; ok {
+	if id, _, ok := launch.PaneOf(m.panes, p); ok {
 		m.tailOn = true
 		return m.capture(m.tailG, id, 0)
 	}
