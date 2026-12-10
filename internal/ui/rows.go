@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/plandeck/internal/ghpr"
+	"github.com/hionay/plandeck/internal/launch"
 	"github.com/hionay/plandeck/internal/plan"
 )
 
@@ -314,7 +315,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += "  " + prs
 		}
-		if _, ok := x.panes[x.p.Label()]; ok {
+		if _, _, ok := launch.PaneOf(x.panes, x.p); ok {
 			meta += "  " + cyan.Render("▶ pane")
 		}
 		lines := []string{head, ansi.Truncate(meta, inner, "…")}
@@ -435,7 +436,7 @@ func fitWidth(items []list.Item) int {
 		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += 2 + ansi.StringWidth(prs)
 		}
-		if _, ok := x.panes[x.p.Label()]; ok {
+		if _, _, ok := launch.PaneOf(x.panes, x.p); ok {
 			meta += 2 + ansi.StringWidth("▶ pane")
 		}
 		w = max(w, max(head, meta)+4) // "│ " and " │"

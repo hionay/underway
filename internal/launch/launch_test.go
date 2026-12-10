@@ -86,7 +86,7 @@ func TestArgv(t *testing.T) {
 	if _, err := Action(config.Defaults[0], agy, p, co); err == nil || err.Error() != "write has no agy prompt · tab switches back to claude" {
 		t.Errorf("no agy prompt: %v", err)
 	}
-	if got := Prompt(config.Action{Prompt: "/plan-retro {plans}"}, p); got != "/plan-retro /plans" {
+	if got := fill("/plan-retro {plans}", p); got != "/plan-retro /plans" {
 		t.Errorf("{plans}: %q", got)
 	}
 }
@@ -117,11 +117,53 @@ func TestPreflight(t *testing.T) {
 		"wrong repo":      {ok, sib, "x/y", false, nil, "origin"},
 		"no repo":         {plan.Plan{Slug: "s", Status: "ready"}, nil, "", false, nil, "origin"},
 		"running":         {ok, sib, "o/r", false, map[string]string{"proj/s": "block:1"}, "already has a pane"},
+		"running agy":     {ok, sib, "o/r", false, map[string]string{"proj/s@agy": "block:1"}, "already has a pane"},
 	} {
 		err := Preflight(tc.p, tc.sib, tc.repo, tc.wt, tc.panes)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+func TestPaneOf(t *testing.T) {
+	p := plan.Plan{Project: "proj", Slug: "s"}
+	for _, tc := range []struct {
+		key, agent string
+		ok         bool
+	}{
+		{"proj/s", "claude", true},
+		{"proj/s@agy", "agy", true},
+		{"proj/s:review@agy", "", false},
+		{"proj/s-2@agy", "", false},
+		{"proj/s@", "", false},
+		{"proj/s@a/b", "", false},
+	} {
+		id, agent, ok := PaneOf(map[string]string{tc.key: "b"}, p)
+		if ok != tc.ok || agent != tc.agent || (ok && id != "b") {
+			t.Errorf("%s: got %s %s %v", tc.key, id, agent, ok)
+		}
+	}
+}
+
+func TestSendAgent(t *testing.T) {
+	t.Setenv("REX_BLOCK", "block:me")
+	p := plan.Plan{Project: "proj", Slug: "s"}
+	a := config.Action{Name: "steward", Where: config.AgentPane, Prompt: "/steward {slug}", Agents: map[string]string{"agy": "/x {slug}"}}
+	r := fake(`{"blocks":[{"block_id":"block:9","label":"proj/s@agy"}]}`)
+	if err := Send(context.Background(), r, a, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Calls()[1], "rex block send -b block:9 --submit -- /x s"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	a.Agents = nil
+	r = fake(`{"blocks":[{"block_id":"block:9","label":"proj/s@agy"}]}`)
+	if err := Send(context.Background(), r, a, p); err == nil || err.Error() != "steward has no agy prompt" {
+		t.Errorf("no agy prompt: %v", err)
+	}
+	if len(r.Calls()) != 1 {
+		t.Errorf("sent without a prompt: %q", r.Calls())
 	}
 }
 
