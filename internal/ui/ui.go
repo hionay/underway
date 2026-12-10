@@ -172,12 +172,14 @@ type Model struct {
 	plans  []plan.Plan // the last loaded list, unsorted
 	status map[string]string
 	states map[string]ghpr.PR
-	panes  map[string]string // Rex block ids by label, from the last load
-	live   map[string]string // plan pane label -> the plan's LastLog when the pane was first seen
-	ended  map[string]string // plan pane label -> LastLog when its pane went away; in memory only
+	seen   map[string]time.Time // PR key -> time of its last good answer
+	kept   map[string]bool      // PR keys showing their last good state after a failed fetch
+	panes  map[string]string    // Rex block ids by label, from the last load
+	live   map[string]string    // plan pane label -> the plan's LastLog when the pane was first seen
+	ended  map[string]string    // plan pane label -> LastLog when its pane went away; in memory only
 	all    bool
 	gen    int    // bumped on every load so late answers from an old load are dropped
-	sgen   int    // bumped when R clears states so late gh answers are dropped
+	sgen   int    // bumped on R so late gh answers are dropped
 	stamp  string // plan.Stamp of the files as last seen
 
 	detail *viewport.Model // non-nil while the detail view is open
@@ -227,7 +229,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, stamp: plan.Stamp(root),
 		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
@@ -279,6 +281,22 @@ func (m Model) capture(gen int, id string, wait time.Duration) tea.Cmd {
 		}
 		return tailMsg{gen, id, out, err != nil}
 	})
+}
+
+// refetch fetches every PR of the loaded plans once when all, else those that can still change or were kept.
+func (m Model) refetch(all bool) tea.Cmd {
+	var cmds []tea.Cmd
+	done := map[string]bool{}
+	for _, p := range m.plans {
+		for _, pr := range p.PRs {
+			k := ghpr.Key(p.Repo, pr)
+			if s := m.states[k].State; !done[k] && (all || s == "OPEN" || s == ghpr.Unknown || m.kept[k]) { // MERGED and CLOSED are final
+				done[k] = true
+				cmds = append(cmds, m.fetch(m.sgen, p.Repo, pr))
+			}
+		}
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
@@ -476,18 +494,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case prTickMsg:
-		cmds := []tea.Cmd{prTicker()}
-		seen := map[string]bool{}
-		for _, p := range m.plans {
-			for _, pr := range p.PRs {
-				k := ghpr.Key(p.Repo, pr)
-				if s := m.states[k].State; !seen[k] && (s == "OPEN" || s == ghpr.Unknown) { // MERGED and CLOSED are final
-					seen[k] = true
-					cmds = append(cmds, m.fetch(m.sgen, p.Repo, pr))
-				}
-			}
-		}
-		return m, tea.Batch(cmds...)
+		return m, tea.Batch(prTicker(), m.refetch(false))
 
 	case doneMsg:
 		m.footer = msg.info
@@ -587,7 +594,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case stateMsg:
 		if msg.gen == m.sgen {
-			m.states[msg.key] = msg.pr
+			old := m.states[msg.key].State
+			switch {
+			case msg.pr.State != ghpr.Unknown:
+				m.states[msg.key], m.seen[msg.key] = msg.pr, time.Now()
+				delete(m.kept, msg.key)
+			case old == "" || old == pending || old == ghpr.Unknown:
+				m.states[msg.key] = msg.pr
+			default: // a gh failure must not wipe a known state, see prStatus
+				m.kept[msg.key] = true
+			}
 			m.renderDetail()
 			return m, m.setRows(false)
 		}
@@ -659,10 +675,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case key.Matches(msg, keyRefresh):
-			m.states = map[string]ghpr.PR{}
 			m.sgen++
 			m.gen++
-			return m, m.load()
+			return m, tea.Batch(m.load(), m.refetch(true))
 		case key.Matches(msg, keyPreview):
 			m.noPreview = !m.noPreview
 			return m, nil

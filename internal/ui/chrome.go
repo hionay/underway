@@ -2,11 +2,15 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/hionay/plandeck/internal/ghpr"
 )
 
 // margin is the blank columns on each side of the list, detail and help screens.
@@ -73,16 +77,27 @@ func bar(w int, left, right string) string {
 	return faint.Render(left) + strings.Repeat(" ", gap) + faint.Render(right)
 }
 
-// header is the top line: the app name, or "plandeck › crumb", and on the right in faint text what
-// the list holds, a non-default agent and the monthly retro. It drops the right side when both don't fit.
+// header is the top line: the app name, or "plandeck › crumb", and on the right how many plans
+// need you, in faint text what the list holds, PR loading or staleness (see prStatus), a
+// non-default agent and the monthly retro. It drops the right side when both don't fit.
 func (m Model) header(w int, crumb string) string {
 	left := "plandeck"
 	if crumb != "" {
 		left += " › " + crumb
 	}
 	var parts []string
+	needs := ""
 	if crumb == "" && m.detail == nil && m.help == nil {
 		n, all := len(m.list.VisibleItems()), len(m.list.Items())
+		c := 0
+		for _, it := range m.list.Items() {
+			if x := it.(item); need(x.p, x.states, x.status, x.ended) != "" {
+				c++
+			}
+		}
+		if c > 0 {
+			needs = fmt.Sprintf("%d need you", c)
+		}
 		switch {
 		case m.list.FilterState() != list.Unfiltered:
 			parts = append(parts, fmt.Sprintf("%d of %d", n, all))
@@ -92,21 +107,59 @@ func (m Model) header(w int, crumb string) string {
 			parts = append(parts, fmt.Sprintf("%d plans", all))
 		}
 	}
+	var keys []string
+	for _, p := range m.plans {
+		for _, pr := range p.PRs {
+			keys = append(keys, ghpr.Key(p.Repo, pr))
+		}
+	}
+	if s := prStatus(slices.Compact(slices.Sorted(slices.Values(keys))), m.states, m.seen, m.kept, time.Now()); s != "" {
+		parts = append(parts, s)
+	}
 	if m.agent != "" && m.agent != "claude" {
 		parts = append(parts, m.agent)
 	}
 	if m.retro {
 		parts = append(parts, "retro due · m")
 	}
-	right := strings.Join(parts, " · ")
+	right := faint.Render(strings.Join(parts, " · "))
+	if needs != "" {
+		right = yellow.Bold(true).Render(needs) + faint.Render(" · ") + right
+	}
 	lw, rw := ansi.StringWidth(left), ansi.StringWidth(right)
 	if lw > w {
 		return accent.Bold(true).Render(ansi.Truncate(left, w, "…"))
 	}
-	if right == "" || lw+2+rw > w {
+	if len(parts) == 0 || lw+2+rw > w {
 		return accent.Bold(true).Render(left)
 	}
-	return accent.Bold(true).Render(left) + strings.Repeat(" ", w-lw-rw) + faint.Render(right)
+	return accent.Bold(true).Render(left) + strings.Repeat(" ", w-lw-rw) + right
+}
+
+// prStatus is the header's PR part: "PRs got/total" while a PR has not answered yet, else
+// "PRs 8m old" once a kept state's last good answer is 2 minutes old or more, else "".
+func prStatus(keys []string, states map[string]ghpr.PR, seen map[string]time.Time, kept map[string]bool, now time.Time) string {
+	got := 0
+	var oldest time.Time
+	for _, k := range keys {
+		if states[k].State != pending {
+			got++
+		}
+		if kept[k] && (oldest.IsZero() || seen[k].Before(oldest)) {
+			oldest = seen[k]
+		}
+	}
+	if got < len(keys) {
+		return fmt.Sprintf("PRs %d/%d", got, len(keys))
+	}
+	switch age := now.Sub(oldest); {
+	case oldest.IsZero() || age < 2*time.Minute:
+		return ""
+	case age < time.Hour:
+		return fmt.Sprintf("PRs %dm old", int(age.Minutes()))
+	default:
+		return fmt.Sprintf("PRs %dh old", int(age.Hours()))
+	}
 }
 
 // screen stacks top, body (padded or cut to bodyH lines) and footer, each line indented by the margin.
