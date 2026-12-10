@@ -2,7 +2,7 @@
 
 **One screen for every plan you're working on, and one key press for every step of it.**
 
-plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows every plan with live PR states and starts Claude for you in a Rex pane, with the right prompt in the right directory.
+plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows every plan with live PR states and starts Claude for you in a Rex or tmux pane, with the right prompt in the right directory.
 
 ![plandeck: the list, grouping by project, the detail view and help](docs/demo.gif)
 
@@ -14,9 +14,9 @@ plandeck install-skills
 plandeck
 ```
 
-You need macOS, Rex for panes, `claude`, `gh` logged in, and `git`. `install-skills` copies the skills plandeck's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument. `/plan-write` uses the superpowers plugin's brainstorming and writing-plans skills when you have them. Outside Rex, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`.
+You need macOS, Rex or tmux 3.0+ for panes, `claude`, `gh` logged in, and `git`. `install-skills` copies the skills plandeck's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument. `/plan-write` uses the superpowers plugin's brainstorming and writing-plans skills when you have them. Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`.
 
-Keep it running in a pinned Rex tab. The first time you launch something for a project, plandeck asks for the project's checkout and remembers it.
+Keep it running in a pinned Rex tab or tmux window. The first time you launch something for a project, plandeck asks for the project's checkout and remembers it.
 
 ## Plans
 
