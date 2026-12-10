@@ -3,6 +3,8 @@ package ui
 import (
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/plan"
 )
@@ -28,6 +30,14 @@ func TestHints(t *testing.T) {
 	} {
 		if got := hintLine(hints(plan.Plan{Status: tc.status}, tc.pane, tc.acts, tc.agents)); got != tc.want {
 			t.Errorf("%s pane=%v agents=%d: got %q, want %q", tc.status, tc.pane, tc.agents, got, tc.want)
+		}
+	}
+}
+
+func TestKeyHintsKeepsText(t *testing.T) {
+	for _, s := range []string{"enter detail · g continue · c close", "g run · …"} {
+		if got := ansi.Strip(keyHints(s)); got != s {
+			t.Errorf("keyHints(%q) = %q", s, got)
 		}
 	}
 }

@@ -1050,14 +1050,14 @@ func (m Model) viewClose() string {
 			b.WriteString("    " + c.err.Error() + "\n")
 		}
 	}
-	help := "enter run the > step · esc leave"
+	help := keyHints("enter run the > step · esc leave")
 	switch {
 	case c.busy:
-		help = "running…"
+		help = faint.Render("running…")
 	case c.err != nil:
-		help = "stopped at the failed step, nothing after it ran · c retry · s skip it · esc leave"
+		help = faint.Render("stopped at the failed step, nothing after it ran · ") + keyHints("c retry · s skip it · esc leave")
 	}
-	return b.String() + "\n" + faint.Render(help)
+	return b.String() + "\n" + help
 }
 
 // openDetail opens the detail view of p and starts tailing its pane if it has one.
