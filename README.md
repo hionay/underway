@@ -197,4 +197,4 @@ plandeck new <slug> [title...]   # create a draft for the current repo or folder
 - **Squash merges:** `git branch -d` refuses a squash-merged branch, so the close checklist stops at that step. Press `s` to skip it and go on to the pane close, then delete that branch yourself.
 - **Ignored files:** removing a worktree also deletes its gitignored files, such as a local `.env`.
 - **Handover timing:** the pane closes on the first change to the plan's Log. Avoid editing that plan by hand while a handover is waiting.
-- **Plan edits aren't committed:** if `~/plans` is a git repo, commit it yourself.
+- **Plan edits are committed only on close:** if `~/plans` is a git repo, the close checklist commits that plan file (and only it). Commit other edits yourself.

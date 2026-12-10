@@ -192,6 +192,72 @@ func TestClose(t *testing.T) {
 	})
 }
 
+func TestCloseCommitsPlan(t *testing.T) {
+	ctx := context.Background()
+	cmds := func(steps []Step) (c []string) {
+		for _, s := range steps {
+			c = append(c, s.Cmd)
+		}
+		return
+	}
+	last := func(root string) string {
+		out, _ := exec.Command("git", "-C", root, "log", "-1", "--format=%s", "--name-only").Output()
+		return strings.TrimSpace(string(out))
+	}
+
+	t.Run("status step present: commits only this file", func(t *testing.T) {
+		co, p := scratch(t)
+		root := filepath.Dir(filepath.Dir(p.Path))
+		git(t, root, "init", "-q", "-b", "main")
+		if err := os.WriteFile(filepath.Join(root, "other.md"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		steps, err := CloseSteps(ctx, &gitRex{}, p, co, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := cmds(steps)
+		if len(got) < 3 || !strings.HasSuffix(got[1], "add -- proj/s.md") || !strings.Contains(got[2], "commit -m chore(proj): close s -- proj/s.md") {
+			t.Fatalf("steps %q", got)
+		}
+		if i := closeAll(t, steps); i != -1 {
+			t.Fatalf("failed at %d", i)
+		}
+		if l := last(root); l != "chore(proj): close s\n\nproj/s.md" {
+			t.Errorf("last commit %q", l)
+		}
+	})
+
+	t.Run("dropped and clean: no commit steps", func(t *testing.T) {
+		co, p := scratch(t)
+		root := filepath.Dir(filepath.Dir(p.Path))
+		git(t, root, "init", "-q", "-b", "main")
+		git(t, root, "add", ".")
+		git(t, root, "commit", "-q", "-m", "init")
+		p.Status = "dropped"
+		steps, _ := CloseSteps(ctx, &gitRex{}, p, co, nil, false)
+		for _, c := range cmds(steps) {
+			if strings.Contains(c, " commit -m ") || strings.Contains(c, " add -- ") {
+				t.Errorf("unexpected %q", c)
+			}
+		}
+	})
+
+	t.Run("dropped and modified: commits", func(t *testing.T) {
+		co, p := scratch(t)
+		root := filepath.Dir(filepath.Dir(p.Path))
+		git(t, root, "init", "-q", "-b", "main")
+		p.Status = "dropped"
+		steps, _ := CloseSteps(ctx, &gitRex{}, p, co, nil, false)
+		if i := closeAll(t, steps); i != -1 {
+			t.Fatalf("failed at %d", i)
+		}
+		if l := last(root); !strings.HasPrefix(l, "chore(proj): close s") {
+			t.Errorf("last commit %q", l)
+		}
+	})
+}
+
 func TestHandover(t *testing.T) {
 	t.Setenv("REX_BLOCK", "block:me")
 	co, p := scratch(t)
