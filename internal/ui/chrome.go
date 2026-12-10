@@ -18,12 +18,21 @@ const splitMin = 140
 // contentWidth is the width of everything between the margins: header, footer, detail and help.
 func (m Model) contentWidth() int { return max(1, m.width-2*margin) }
 
-// listWidth is the width of the list's boxes: 45% of the content when the preview is shown.
+// previewMin is the narrowest the preview gets when the list widens to fit its rows.
+const previewMin = 80
+
+// split reports whether the list shares the screen with a preview.
+func (m Model) split() bool { return m.width >= splitMin && !m.noPreview }
+
+// listWidth is the width of the list's boxes. Beside the preview it is as wide as its rows need,
+// at least 45% of the content and leaving the preview previewMin columns. It fits all items, not
+// only the filtered ones, so the divider stays put while you type a filter.
 func (m Model) listWidth() int {
-	if m.width >= splitMin {
-		return m.contentWidth() * 45 / 100
+	cw := m.contentWidth()
+	if !m.split() {
+		return cw
 	}
-	return m.contentWidth()
+	return max(cw*45/100, min(fitWidth(m.list.Items()), cw-3-previewMin))
 }
 
 // splitBody puts the preview of the selected plan to the right of the list's body lines.
@@ -159,7 +168,7 @@ func (m Model) listScreen() string {
 	f := m.footerLines(w, left, right)
 	bodyH := max(1, m.height-len(top)-lipgloss.Height(f))
 	body := listBody(m.list, m.rs, m.top, m.listWidth(), bodyH)
-	if m.width >= splitMin {
+	if m.split() {
 		body = m.splitBody(body, bodyH)
 	}
 	return screen(top, body, bodyH, f)

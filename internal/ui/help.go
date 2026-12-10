@@ -28,7 +28,7 @@ func (m Model) keyGroups() []keyGroup {
 			key.NewBinding(key.WithKeys("ctrl+u", "ctrl+d"), key.WithHelp("ctrl+u/d", "scroll detail"))}},
 		{"Plan", []key.Binding{keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyAll, keyRefresh}},
 		{"Agent", agent},
-		{"App", []key.Binding{keyHelp, km.Quit}},
+		{"App", []key.Binding{keyPreview, keyHelp, km.Quit}},
 	}
 }
 

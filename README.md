@@ -11,6 +11,7 @@ You don't type shell commands or slash commands. The only typing left is talking
   ╭─ ACTIVE 2 ───────────────────────────────────────────────────────────────╮
   │ Checkout retries                                               ci failed │
   │ web/checkout-retries   Dec 2  #39 ● ✗ci                                  │
+  │                                                                          │
   │ Faster search index                                                      │
   │ api/search-index       Dec 5  #41 ✓  #44 ● …ci approved  ▶ pane          │
   ╰──────────────────────────────────────────────────────────────────────────╯
@@ -132,6 +133,7 @@ The first time you launch something for a project, plandeck asks you to pick the
 | `c` | close checklist |
 | `R` | refresh plans, PRs and panes |
 | `A` | show done and dropped plans too |
+| `p` | hide or show the preview beside the list (terminals 140+ columns wide) |
 | `?` | all keys (esc closes) |
 | `q` | quit |
 
