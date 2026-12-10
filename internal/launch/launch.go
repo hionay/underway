@@ -164,7 +164,7 @@ func pane(ctx context.Context, r run.Runner, what, label string) (string, error)
 }
 
 // Start runs t in a pane: a new labelled pane, or detached for Bg (returning claude's output).
-// Outside Rex the caller suspends the TUI and runs t.Argv itself.
+// Outside Rex and tmux the caller suspends the TUI and runs t.Argv itself.
 func Start(ctx context.Context, r run.Runner, t Target) (string, error) {
 	if t.Bg {
 		out, err := r.OutputIn(ctx, t.Dir, t.Argv[0], t.Argv[1:]...)
