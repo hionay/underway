@@ -21,6 +21,7 @@ const usage = `usage:
   plandeck ls [project] [-a]  list plans (same output as plans)
   plandeck new <slug> [title] create a draft plan, print its path (same as plan)
   plandeck install-skills [-f] install the Claude skills plandeck's actions call
+  plandeck doctor             check git, gh, claude, rex, the skills and the config
 `
 
 func main() {
@@ -37,7 +38,11 @@ func mainErr(args []string) error {
 		if err != nil {
 			return err
 		}
-		_, err = tea.NewProgram(ui.New(cfg, r)).Run()
+		m := ui.New(cfg, r)
+		if dir, derr := skills.Dir(); derr == nil {
+			m.StaleSkills = skills.Outdated(skills.FS, dir)
+		}
+		_, err = tea.NewProgram(m).Run()
 		fmt.Print(ansi.ResetModeLightDark) // else the shell gets theme reports as typed text
 		return err
 	}
@@ -51,11 +56,17 @@ func mainErr(args []string) error {
 	case "new":
 		return newPlan(context.Background(), os.Stdout, r, root, args[1:])
 	case "install-skills":
-		dest, err := skillsDir()
+		dest, err := skills.Dir()
 		if err != nil {
 			return err
 		}
 		return installSkills(os.Stdout, skills.FS, dest, args[1:])
+	case "doctor":
+		dest, err := skills.Dir()
+		if err != nil {
+			return err
+		}
+		return doctor(context.Background(), os.Stdout, r, skills.FS, dest, config.Path())
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return nil
