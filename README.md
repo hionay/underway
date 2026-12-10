@@ -134,10 +134,13 @@ The first time you launch something for a project, plandeck asks you to pick the
 | `R` | refresh plans, PRs and panes |
 | `A` | show done and dropped plans too |
 | `p` | hide or show the preview beside the list (terminals 140+ columns wide) |
+| `o` | group the list by project or by status |
 | `?` | all keys (esc closes) |
 | `q` | quit |
 
 The plan keys (`g` `G` `a` `c` `h` `e` `r` `d` `x` `u`, your actions and `tab`) also work in the detail view, on the open plan. There `ctrl+u` and `ctrl+d` scroll half a page. The bottom line shows the keys that fit the selected plan's status; `?` lists them all.
+
+The mouse works too: the wheel moves the selection (or scrolls the detail view and help), a click selects a row, and a click on the selected row opens it. To select text while plandeck reads the mouse, hold Shift while dragging (Option in some macOS terminals).
 
 ## Your own actions
 

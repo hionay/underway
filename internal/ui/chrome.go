@@ -87,7 +87,7 @@ func (m Model) header(w int, crumb string) string {
 	}
 	var parts []string
 	needs := ""
-	if crumb == "" && m.detail == nil && m.help == nil {
+	if m.detail == nil && m.help == nil {
 		n, all := len(m.list.VisibleItems()), len(m.list.Items())
 		c := 0
 		for _, it := range m.list.Items() {
@@ -195,6 +195,33 @@ func (m *Model) keepVisible() {
 	m.top = scroll(spans(m.list.VisibleItems(), m.list.FilterState() == list.Unfiltered), m.list.Index(), m.top, m.rowsHeight())
 }
 
+// rowAt is the index among the visible rows of the row drawn at screen cell x, y, or -1.
+// It mirrors listScreen's layout: the header, the filter line, the body, the footer.
+func (m Model) rowAt(x, y int) int {
+	if x < margin || x >= margin+m.listWidth() {
+		return -1
+	}
+	topH, footH := 1, 1
+	if m.list.FilterState() != list.Unfiltered {
+		topH++
+	}
+	if m.footer != "" {
+		footH = lipgloss.Height(m.footerLines(m.contentWidth(), "", ""))
+	}
+	bodyH := max(1, m.height-topH-footH)
+	if y -= topH; y < 0 || y >= bodyH {
+		return -1
+	}
+	sp := spans(m.list.VisibleItems(), m.list.FilterState() == list.Unfiltered)
+	line := scroll(sp, m.list.Index(), m.top, bodyH) + y
+	for i, r := range sp {
+		if line >= r.start && line < r.end {
+			return i
+		}
+	}
+	return -1
+}
+
 // footerLines is m.footer wrapped to w, or the one-line footer left and right.
 func (m Model) footerLines(w int, left, right string) string {
 	if m.footer != "" {
@@ -206,7 +233,11 @@ func (m Model) footerLines(w int, left, right string) string {
 // listScreen is the list: header, the filter line, the rows and the footer.
 func (m Model) listScreen() string {
 	w := m.contentWidth()
-	top := []string{m.header(w, "")}
+	crumb := ""
+	if m.byProject {
+		crumb = "by project"
+	}
+	top := []string{m.header(w, crumb)}
 	left, right := "n new plan", "? help · q quit"
 	if it, ok := m.list.SelectedItem().(item); ok {
 		left = "enter detail · " + hintLine(m.hints(it.p))

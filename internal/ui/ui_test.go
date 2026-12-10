@@ -78,13 +78,13 @@ func TestFilterKeepsOrder(t *testing.T) {
 	for _, it := range m.list.Items() {
 		got = append(got, it.(item).p.Rel)
 	}
-	for _, p := range rank(m.plans, map[string]ghpr.PR{}, m.status, m.ended) { // the order before any PR state arrived
+	for _, p := range rank(m.plans, map[string]ghpr.PR{}, m.status, m.ended, false) { // the order before any PR state arrived
 		want = append(want, p.Rel)
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("order changed under the filter:\n got %v\nwant %v", got, want)
 	}
-	if moved := rank(m.plans, m.states, m.status, m.ended); len(moved) < 2 || moved[1].Rel != "alpha/active.md" {
+	if moved := rank(m.plans, m.states, m.status, m.ended, false); len(moved) < 2 || moved[1].Rel != "alpha/active.md" {
 		t.Errorf("control: with ci failed, alpha/active.md should rank second, got %v", moved[1].Rel)
 	}
 }
@@ -945,5 +945,101 @@ func TestHelpOverlay(t *testing.T) {
 	m, _ = press(m, "j")
 	if m.help.YOffset() == before {
 		t.Errorf("j did not scroll: offset %d", before)
+	}
+}
+
+// TestMouse: the wheel moves the selection, a click selects a row, a click on the selected row
+// opens it, and clicks off the rows do nothing.
+func TestMouse(t *testing.T) {
+	_, cfg := setup(t)
+	var tm tea.Model = New(cfg, &run.Fake{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
+	m := tm.(Model)
+	var items []list.Item
+	for i := 1; i <= 20; i++ {
+		items = append(items, item{p: plan.Plan{Title: fmt.Sprintf("t%02d", i), Slug: fmt.Sprintf("p%02d", i), Rel: fmt.Sprintf("x/p%02d.md", i), Project: "x", Status: "draft"}})
+	}
+	m.list.SetItems(items)
+	tm = m
+	send := func(msg tea.Msg) Model {
+		t.Helper()
+		tm, _ = tm.Update(msg)
+		return tm.(Model)
+	}
+	if m = send(tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown}); m.list.Index() != 1 {
+		t.Fatalf("wheel down: index %d", m.list.Index())
+	}
+	send(tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelUp})
+	// header y=0, box top y=1, row 0 at y=2-3, row 1's blank top y=4 and title y=5
+	if m = send(tea.MouseClickMsg{X: 10, Y: 5, Button: tea.MouseLeft}); m.list.Index() != 1 || m.detail != nil {
+		t.Fatalf("click: index %d, detail %v", m.list.Index(), m.detail != nil)
+	}
+	for _, off := range []tea.MouseClickMsg{{X: 0, Y: 2, Button: tea.MouseLeft}, {X: 10, Y: 0, Button: tea.MouseLeft}, {X: 10, Y: 11, Button: tea.MouseLeft}, {X: 10, Y: 2, Button: tea.MouseRight}} {
+		if m = send(off); m.list.Index() != 1 || m.detail != nil {
+			t.Errorf("%+v: index %d, detail %v", off, m.list.Index(), m.detail != nil)
+		}
+	}
+	if m = send(tea.MouseClickMsg{X: 10, Y: 6, Button: tea.MouseLeft}); m.detail == nil || m.cur.Slug != "p02" {
+		t.Fatalf("click on the selected row: detail %v, cur %q", m.detail != nil, m.cur.Slug)
+	}
+	if m = send(tea.MouseClickMsg{X: 10, Y: 2, Button: tea.MouseLeft}); m.list.Index() != 1 {
+		t.Errorf("click under the detail view moved the list to %d", m.list.Index())
+	}
+	// scrolled: the first body line is the pinned box top, then row 15's title
+	m = send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	for range 14 {
+		m = send(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	for y, l := range lines {
+		if strings.Contains(l, "t14") {
+			if m = send(tea.MouseClickMsg{X: 10, Y: y, Button: tea.MouseLeft}); m.list.Index() != 13 {
+				t.Errorf("scrolled click on t14 at y=%d selected %d", y, m.list.Index())
+			}
+			return
+		}
+	}
+	t.Errorf("t14 not on screen:\n%s", strings.Join(lines, "\n"))
+}
+
+// TestGroupByProject: o switches to project boxes and back, and the header says which.
+func TestGroupByProject(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "o")
+	v := ansi.Strip(m.View().Content)
+	if !strings.Contains(v, "plandeck › by project") || !strings.Contains(v, "╭─ ALPHA ") || strings.Contains(v, "╭─ ACTIVE ") {
+		t.Errorf("by project:\n%s", v)
+	}
+	if it, _ := m.list.SelectedItem().(item); it.p.Rel != "alpha/active.md" {
+		t.Errorf("selection moved to %q", it.p.Rel)
+	}
+	m, _ = press(m, "o")
+	if v := ansi.Strip(m.View().Content); strings.Contains(v, "by project") || !strings.Contains(v, "╭─ ACTIVE ") {
+		t.Errorf("back by status:\n%s", v)
+	}
+}
+
+// TestGroupByProjectFiltered: o under an applied filter, then esc, leaves the rows in project
+// order at once, and a filtered row keeps its project in the path.
+func TestGroupByProjectFiltered(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m = typeFilter(m, "a")
+	m, _ = press(m, "enter")
+	m, _ = press(m, "o")
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "alpha/") && !strings.Contains(v, "beta/") {
+		t.Errorf("filtered rows lost their project:\n%s", v)
+	}
+	m, _ = press(m, "esc")
+	var got, want []string
+	for _, it := range m.list.Items() {
+		got = append(got, it.(item).p.Rel)
+	}
+	for _, p := range rank(m.plans, m.states, m.status, m.ended, true) {
+		want = append(want, p.Rel)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("after esc: got %v, want %v", got, want)
 	}
 }

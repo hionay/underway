@@ -66,6 +66,7 @@ var (
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 	keyAgent   = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch agent"))
 	keyPreview = key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "hide/show preview"))
+	keyGroupBy = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "group by project/status"))
 
 	setStatus = map[string]string{"r": "ready", "d": "done", "x": "dropped", "u": "draft"}
 )
@@ -151,36 +152,38 @@ type tailMsg struct {
 type next func(m *Model, checkout string) tea.Cmd
 
 type item struct {
-	p      plan.Plan
-	states map[string]ghpr.PR
-	panes  map[string]string
-	status map[string]string // every loaded plan's status by project/slug
-	ended  map[string]string
+	p         plan.Plan
+	states    map[string]ghpr.PR
+	panes     map[string]string
+	status    map[string]string // every loaded plan's status by project/slug
+	ended     map[string]string
+	byProject bool // grouped by project, see item.group
 }
 
 // FilterValue starts with the title: the row highlights matches by rune index into it.
 func (i item) FilterValue() string { return i.p.Title + " " + i.p.Rel + " " + i.p.Status }
 
 type Model struct {
-	root   string
-	cfg    *config.Config
-	r      run.Runner
-	list   list.Model
-	pal    *palette    // nil until the terminal reports its background
-	light  bool        // the terminal reported a light background
-	md     *mdCache    // the last Glamour render, see renderMarkdown; a pointer so View keeps it
-	plans  []plan.Plan // the last loaded list, unsorted
-	status map[string]string
-	states map[string]ghpr.PR
-	seen   map[string]time.Time // PR key -> time of its last good answer
-	kept   map[string]bool      // PR keys showing their last good state after a failed fetch
-	panes  map[string]string    // Rex block ids by label, from the last load
-	live   map[string]string    // plan pane label -> the plan's LastLog when the pane was first seen
-	ended  map[string]string    // plan pane label -> LastLog when its pane went away; in memory only
-	all    bool
-	gen    int    // bumped on every load so late answers from an old load are dropped
-	sgen   int    // bumped on R so late gh answers are dropped
-	stamp  string // plan.Stamp of the files as last seen
+	root      string
+	cfg       *config.Config
+	r         run.Runner
+	list      list.Model
+	pal       *palette    // nil until the terminal reports its background
+	light     bool        // the terminal reported a light background
+	md        *mdCache    // the last Glamour render, see renderMarkdown; a pointer so View keeps it
+	plans     []plan.Plan // the last loaded list, unsorted
+	status    map[string]string
+	states    map[string]ghpr.PR
+	seen      map[string]time.Time // PR key -> time of its last good answer
+	kept      map[string]bool      // PR keys showing their last good state after a failed fetch
+	panes     map[string]string    // Rex block ids by label, from the last load
+	live      map[string]string    // plan pane label -> the plan's LastLog when the pane was first seen
+	ended     map[string]string    // plan pane label -> LastLog when its pane went away; in memory only
+	all       bool
+	byProject bool   // the list is grouped by project, toggled with o; never saved
+	gen       int    // bumped on every load so late answers from an old load are dropped
+	sgen      int    // bumped on R so late gh answers are dropped
+	stamp     string // plan.Stamp of the files as last seen
 
 	detail *viewport.Model // non-nil while the detail view is open
 	cur    plan.Plan
@@ -366,7 +369,7 @@ func (m *Model) setRows(force bool) tea.Cmd {
 // type a filter would be worse than a stale order. Forced, it still updates the rows'
 // contents in place then; unforced, it does nothing then or when the order is unchanged.
 func (m *Model) reorder(force bool) tea.Cmd {
-	rows := rank(m.plans, m.states, m.status, m.ended)
+	rows := rank(m.plans, m.states, m.status, m.ended, m.byProject)
 	cur := m.list.Items()
 	if m.list.FilterState() != list.Unfiltered {
 		if !force {
@@ -383,7 +386,7 @@ func (m *Model) reorder(force bool) tea.Cmd {
 		if same { // SetItems would blank the filtered rows until the new matches arrive
 			var cmd tea.Cmd
 			for i, it := range cur {
-				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status, m.ended}) // the last filter cmd sees every update
+				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status, m.ended, m.byProject}) // the last filter cmd sees every update
 			}
 			m.fit() // statuses may have changed under the filter
 			return cmd
@@ -395,7 +398,7 @@ func (m *Model) reorder(force bool) tea.Cmd {
 	items := make([]list.Item, len(rows))
 	idx := -1
 	for i, p := range rows {
-		items[i] = item{p, m.states, m.panes, m.status, m.ended}
+		items[i] = item{p, m.states, m.panes, m.status, m.ended, m.byProject}
 		if sel.p.Rel != "" && p.Rel == sel.p.Rel {
 			idx = i
 		}
@@ -609,6 +612,41 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case tea.MouseWheelMsg:
+		switch {
+		case m.form != nil, m.closing != nil, m.confirm != "", m.list.SettingFilter():
+		case m.help != nil:
+			vp, cmd := m.help.Update(msg)
+			m.help = &vp
+			return m, cmd
+		case m.detail != nil:
+			vp, cmd := m.detail.Update(msg)
+			m.detail = &vp
+			return m, cmd
+		case msg.Button == tea.MouseWheelUp:
+			m.list.CursorUp()
+		case msg.Button == tea.MouseWheelDown:
+			m.list.CursorDown()
+		}
+		return m, nil
+
+	case tea.MouseClickMsg:
+		if msg.Button != tea.MouseLeft || m.form != nil || m.closing != nil || m.confirm != "" || m.help != nil || m.detail != nil || m.list.SettingFilter() {
+			return m, nil
+		}
+		i := m.rowAt(msg.X, msg.Y)
+		if i < 0 {
+			return m, nil
+		}
+		m.footer, m.quitArmed = "", false
+		if i == m.list.Index() { // a click on the selected row opens it, like enter
+			it, _ := m.list.SelectedItem().(item)
+			cmd := m.openDetail(it.p)
+			return m, cmd
+		}
+		m.list.Select(i)
+		return m, nil
+
 	case tea.KeyPressMsg:
 		if m.form != nil {
 			return m.updateForm(msg)
@@ -661,19 +699,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !sel {
 				return m, nil
 			}
-			vp := viewport.New(viewport.WithWidth(m.contentWidth()), viewport.WithHeight(max(1, m.height-2)))
-			// u, d and h are plan keys here: keep only their ctrl and arrow forms
-			vp.KeyMap.HalfPageUp.SetKeys("ctrl+u")
-			vp.KeyMap.HalfPageDown.SetKeys("ctrl+d")
-			vp.KeyMap.Left.SetKeys("left")
-			vp.KeyMap.Right.SetKeys("right")
-			m.detail, m.cur, m.tail = &vp, it.p, ""
-			m.renderDetail()
-			if id, ok := m.panes[it.p.Label()]; ok {
-				m.tailOn = true
-				return m, m.capture(m.tailG, id, 0)
-			}
-			return m, nil
+			cmd := m.openDetail(it.p)
+			return m, cmd
+		case key.Matches(msg, keyGroupBy):
+			m.byProject = !m.byProject
+			cmd := m.reorder(true)
+			return m, cmd
 		case key.Matches(msg, keyRefresh):
 			m.sgen++
 			m.gen++
@@ -696,7 +727,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateForm(msg)
 	}
 	var cmd tea.Cmd
+	was := m.list.FilterState()
 	m.list, cmd = m.list.Update(msg)
+	if was != list.Unfiltered && m.list.FilterState() == list.Unfiltered { // catch up the order held while filtering
+		cmd = tea.Batch(cmd, m.reorder(false))
+	}
 	return m, cmd
 }
 
@@ -1025,6 +1060,23 @@ func (m Model) viewClose() string {
 	return b.String() + "\n" + faint.Render(help)
 }
 
+// openDetail opens the detail view of p and starts tailing its pane if it has one.
+func (m *Model) openDetail(p plan.Plan) tea.Cmd {
+	vp := viewport.New(viewport.WithWidth(m.contentWidth()), viewport.WithHeight(max(1, m.height-2)))
+	// u, d and h are plan keys here: keep only their ctrl and arrow forms
+	vp.KeyMap.HalfPageUp.SetKeys("ctrl+u")
+	vp.KeyMap.HalfPageDown.SetKeys("ctrl+d")
+	vp.KeyMap.Left.SetKeys("left")
+	vp.KeyMap.Right.SetKeys("right")
+	m.detail, m.cur, m.tail = &vp, p, ""
+	m.renderDetail()
+	if id, ok := m.panes[p.Label()]; ok {
+		m.tailOn = true
+		return m.capture(m.tailG, id, 0)
+	}
+	return nil
+}
+
 func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.footer = ""
 	switch {
@@ -1241,6 +1293,7 @@ func (m Model) View() tea.View {
 		s = m.listScreen()
 	}
 	v := tea.NewView(s)
-	v.AltScreen = true // no BackgroundColor: Rex redraws a pre-switch bg over one set after a theme report
+	v.AltScreen = true                    // no BackgroundColor: Rex redraws a pre-switch bg over one set after a theme report
+	v.MouseMode = tea.MouseModeCellMotion // the lowest mode that reports clicks and the wheel
 	return v
 }

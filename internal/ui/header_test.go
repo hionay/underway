@@ -114,7 +114,7 @@ func TestHeaderNeedsYou(t *testing.T) {
 	_, cfg := setup(t)
 	m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
 	it := func(status string) list.Item {
-		return item{plan.Plan{Rel: status + ".md", Status: status}, m.states, m.panes, m.status, m.ended}
+		return item{plan.Plan{Rel: status + ".md", Status: status}, m.states, m.panes, m.status, m.ended, false}
 	}
 	m.list.SetItems([]list.Item{it(plan.Invalid), it(plan.Invalid), it("draft")})
 	if got := ansi.Strip(m.header(100, "")); !strings.Contains(got, "2 need you · 3 plans") {
