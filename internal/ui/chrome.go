@@ -12,8 +12,43 @@ import (
 // margin is the blank columns on each side of the list, detail and help screens.
 const margin = 2
 
-// listWidth is the width of the list's boxes.
-func (m Model) listWidth() int { return max(1, m.width-2*margin) }
+// splitMin is the terminal width from which the list shares the screen with a preview.
+const splitMin = 140
+
+// contentWidth is the width of everything between the margins: header, footer, detail and help.
+func (m Model) contentWidth() int { return max(1, m.width-2*margin) }
+
+// listWidth is the width of the list's boxes: 45% of the content when the preview is shown.
+func (m Model) listWidth() int {
+	if m.width >= splitMin {
+		return m.contentWidth() * 45 / 100
+	}
+	return m.contentWidth()
+}
+
+// splitBody puts the preview of the selected plan to the right of the list's body lines.
+func (m Model) splitBody(left string, bodyH int) string {
+	lw := m.listWidth()
+	pw := m.contentWidth() - lw - 3
+	var prev []string
+	if it, ok := m.list.SelectedItem().(item); ok {
+		prev = strings.Split(m.detailContent(it.p, pw, ""), "\n")
+	}
+	sep := " " + faint.Render("│") + " "
+	lines := strings.Split(left, "\n")
+	out := make([]string, 0, bodyH)
+	for i := range bodyH {
+		l, p := "", ""
+		if i < len(lines) {
+			l = lines[i]
+		}
+		if i < len(prev) {
+			p = ansi.Truncate(prev[i], pw, "")
+		}
+		out = append(out, l+strings.Repeat(" ", max(0, lw-ansi.StringWidth(l)))+sep+p)
+	}
+	return strings.Join(out, "\n")
+}
 
 // bar is one line w wide: left in faint, truncated with "…" so right stays; right flush right.
 // A right side that leaves no room for left is dropped.
@@ -108,7 +143,7 @@ func (m Model) footerLines(w int, left, right string) string {
 
 // listScreen is the list: header, the filter line, the rows and the footer.
 func (m Model) listScreen() string {
-	w := m.listWidth()
+	w := m.contentWidth()
 	top := []string{m.header(w, "")}
 	left, right := "n new plan", "? help · q quit"
 	if it, ok := m.list.SelectedItem().(item); ok {
@@ -123,5 +158,9 @@ func (m Model) listScreen() string {
 	}
 	f := m.footerLines(w, left, right)
 	bodyH := max(1, m.height-len(top)-lipgloss.Height(f))
-	return screen(top, listBody(m.list, m.rs, m.top, w, bodyH), bodyH, f)
+	body := listBody(m.list, m.rs, m.top, m.listWidth(), bodyH)
+	if m.width >= splitMin {
+		body = m.splitBody(body, bodyH)
+	}
+	return screen(top, body, bodyH, f)
 }

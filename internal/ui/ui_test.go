@@ -804,6 +804,47 @@ func TestViewWidths(t *testing.T) {
 	}
 }
 
+func TestSplitPreview(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+	tm, _ = tm.Update(tea.BackgroundColorMsg{Color: color.Black})
+	m = tm.(Model)
+	lw := m.listWidth()
+	if lw != 70 {
+		t.Fatalf("listWidth %d, want 70", lw)
+	}
+	right := func(m Model) string {
+		var out []string
+		for _, l := range strings.Split(m.View().Content, "\n") {
+			out = append(out, strings.TrimSpace(ansi.Strip(ansi.Cut(l, 2+lw+3, 160))))
+		}
+		return strings.Join(out, "\n")
+	}
+	sel := m.list.SelectedItem().(item).p
+	r := right(m)
+	if !strings.Contains(r, sel.Title) || !strings.Contains(r, sel.Project+"/"+sel.Slug) {
+		t.Fatalf("preview misses %q:\n%s", sel.Title, r)
+	}
+	m, _ = press(m, "down")
+	next := m.list.SelectedItem().(item).p
+	r = right(m)
+	if next.Rel == sel.Rel || !strings.Contains(r, next.Title) || strings.Contains(r, sel.Project+"/"+sel.Slug+" ") {
+		t.Errorf("preview did not follow the selection to %q:\n%s", next.Title, r)
+	}
+
+	tm, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = tm.(Model)
+	if m.listWidth() != 116 {
+		t.Fatalf("listWidth %d at 120, want 116", m.listWidth())
+	}
+	for _, l := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		if strings.Contains(l, "│ ") && strings.Contains(ansi.Cut(l, 2+116+1, 2+116+2), "│") {
+			t.Errorf("split divider below the threshold: %q", l)
+		}
+	}
+}
+
 func TestHelpOverlay(t *testing.T) {
 	_, cfg := setup(t)
 	m := loaded(t, cfg, "alpha/active.md")

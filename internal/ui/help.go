@@ -94,9 +94,9 @@ func (m *Model) renderHelp() {
 	if m.help == nil {
 		return
 	}
-	m.help.SetWidth(m.listWidth())
+	m.help.SetWidth(m.contentWidth())
 	m.help.SetHeight(max(1, m.height-2))
-	m.help.SetContent(helpView(m.keyGroups(), m.listWidth()))
+	m.help.SetContent(helpView(m.keyGroups(), m.contentWidth()))
 }
 
 // updateHelp: ? or esc closes the help screen, ctrl+c quits, any other key scrolls it.
@@ -114,7 +114,7 @@ func (m Model) updateHelp(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) helpScreen() string {
-	w := m.listWidth()
+	w := m.contentWidth()
 	f := m.footerLines(w, "", "? or esc closes")
 	h := max(1, m.height-1-len(strings.Split(f, "\n")))
 	d := *m.help
