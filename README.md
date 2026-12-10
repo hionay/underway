@@ -7,7 +7,7 @@ plandeck is a terminal app for working with Claude Code from plans. Each piece o
 You don't type shell commands or slash commands. The only typing left is talking to Claude inside its pane.
 
 ```
-  plandeck                                                             4 plans
+  plandeck                                                2 need you · 4 plans
   ╭─ ACTIVE 2 ───────────────────────────────────────────────────────────────╮
   │ Checkout retries                                               ci failed │
   │ web/checkout-retries    1d ago  #39 ● ✗ci                                │
@@ -46,7 +46,7 @@ blocked_by: []         # slugs of plans that must be done first
 - 2026-12-08 Captured.
 ```
 
-There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change shows up within a few seconds, open detail view included. Open PRs are checked again every minute, and `R` refetches everything.
+There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change shows up within a few seconds, open detail view included. Open PRs are checked again every minute, and `R` refetches everything. When a `gh` call fails, the last known state stays and the header says how old it is (`PRs 8m old`).
 
 Plans that need you come first, then the most recently touched (the date of the last Log line), and the tag at the right of the title says why: `fix front matter`, `agent asks`, `close` (every PR merged), `ci failed`, `changes requested`, `no log line`, or `run` (ready and not blocked). Drafts never get a tag. When a plan changes into `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` while plandeck runs, it sends a terminal notification (OSC 9, `plandeck: <project>/<slug>: <tag>`); what was already true at startup stays quiet.
 
