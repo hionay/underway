@@ -33,7 +33,7 @@ type Plan struct {
 	Touched time.Time
 }
 
-// Label names the plan's Rex pane; the project keeps same-slug plans in different projects apart.
+// Label names the plan's pane; the project keeps same-slug plans in different projects apart.
 func (p Plan) Label() string { return p.Project + "/" + p.Slug }
 
 // Hidden reports whether the plan is left out of the default listing.

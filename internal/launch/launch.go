@@ -13,7 +13,7 @@ import (
 	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/gitx"
 	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/rex"
+	"github.com/hionay/plandeck/internal/panes"
 	"github.com/hionay/plandeck/internal/run"
 )
 
@@ -35,7 +35,7 @@ func exists(dir string) bool {
 }
 
 // Preflight returns why p must not run, nil if it may. siblings are the plans of
-// p's project, done ones included; panes are Rex block ids by label.
+// p's project, done ones included; panes are pane ids by label.
 func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, panes map[string]string) error {
 	if _, ok := panes[p.Label()]; ok {
 		return fmt.Errorf("%s already has a pane, press a to focus it", p.Slug)
@@ -81,15 +81,15 @@ func Run(p plan.Plan, checkout string, bg bool, extra []string) Target {
 	return t
 }
 
-// Check runs Preflight with everything it needs read from disk, git and Rex.
+// Check runs Preflight with everything it needs read from disk, git and the pane backend.
 func Check(ctx context.Context, r run.Runner, root string, p plan.Plan, checkout string) error {
 	siblings, err := plan.List(root, p.Project, true)
 	if err != nil {
 		return err
 	}
-	panes := map[string]string{}
-	if rex.Available() {
-		if panes, err = rex.Blocks(ctx, r); err != nil {
+	ids := map[string]string{}
+	if panes.Available() {
+		if ids, err = panes.Blocks(ctx, r); err != nil {
 			return err
 		}
 	}
@@ -98,7 +98,7 @@ func Check(ctx context.Context, r run.Runner, root string, p plan.Plan, checkout
 	if fill {
 		p.Repo = origin
 	}
-	if err := Preflight(p, siblings, origin, exists(Worktree(checkout, p.Slug)), panes); err != nil || !fill {
+	if err := Preflight(p, siblings, origin, exists(Worktree(checkout, p.Slug)), ids); err != nil || !fill {
 		return err // a plan that fails preflight is left as it was
 	}
 	return plan.SetRepo(p.Path, origin)
@@ -144,31 +144,31 @@ func Send(ctx context.Context, r run.Runner, a config.Action, p plan.Plan) error
 	if err != nil {
 		return err
 	}
-	return rex.Send(ctx, r, id, Prompt(a, p))
+	return panes.Send(ctx, r, id, Prompt(a, p))
 }
 
-// pane is the id of the Rex block labelled label; what names the caller in errors.
+// pane is the id of the pane labelled label; what names the caller in errors.
 func pane(ctx context.Context, r run.Runner, what, label string) (string, error) {
-	if !rex.Available() {
+	if !panes.Available() {
 		return "", errors.New(what + " needs Rex: it sends into the plan's pane")
 	}
-	panes, err := rex.Blocks(ctx, r)
+	ids, err := panes.Blocks(ctx, r)
 	if err != nil {
 		return "", err
 	}
-	id, ok := panes[label]
+	id, ok := ids[label]
 	if !ok {
 		return "", fmt.Errorf("%s: no pane labelled %s", what, label)
 	}
 	return id, nil
 }
 
-// Start runs t in Rex: a new labelled pane, or detached for Bg (returning claude's output).
+// Start runs t in a pane: a new labelled pane, or detached for Bg (returning claude's output).
 // Outside Rex the caller suspends the TUI and runs t.Argv itself.
 func Start(ctx context.Context, r run.Runner, t Target) (string, error) {
 	if t.Bg {
 		out, err := r.OutputIn(ctx, t.Dir, t.Argv[0], t.Argv[1:]...)
 		return strings.TrimSpace(string(out)), err
 	}
-	return "", rex.Split(ctx, r, t.Dir, t.Label, t.Argv)
+	return "", panes.Split(ctx, r, t.Dir, t.Label, t.Argv)
 }

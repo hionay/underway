@@ -1,5 +1,5 @@
-// Package rex drives Rex panes (blocks) through the rex CLI.
-package rex
+// Package panes drives the panes agents run in: Rex blocks today.
+package panes
 
 import (
 	"context"

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/rex"
+	"github.com/hionay/plandeck/internal/panes"
 	"github.com/hionay/plandeck/internal/run"
 )
 
@@ -21,7 +21,7 @@ type Step struct {
 // CloseSteps lists the close ritual for p, leaving out steps with nothing to do.
 // merged reports every PR of p as MERGED; setting done is refused without it.
 // No step forces: a dirty worktree or an unmerged branch fails and is reported.
-func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string, panes map[string]string, merged bool) ([]Step, error) {
+func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string, ids map[string]string, merged bool) ([]Step, error) {
 	var steps []Step
 	if p.Status != "done" && p.Status != "dropped" { // a dropped plan only needs its worktree, branch and pane cleaned up
 		if !merged || len(p.PRs) == 0 {
@@ -53,8 +53,8 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 	if _, err := r.Output(ctx, "git", "-C", checkout, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		steps = append(steps, git("branch", "-d", branch))
 	}
-	if id, ok := panes[p.Label()]; ok {
-		steps = append(steps, Step{"rex block close " + id, func(ctx context.Context) error { return rex.Close(ctx, r, id) }})
+	if id, ok := ids[p.Label()]; ok {
+		steps = append(steps, Step{"close pane " + id, func(ctx context.Context) error { return panes.Close(ctx, r, id) }})
 	}
 	return steps, nil
 }
@@ -76,7 +76,7 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, p
 	if err != nil {
 		return err
 	}
-	if err := rex.Send(ctx, r, id, fmt.Sprintf(handoverPrompt, p.Path)); err != nil {
+	if err := panes.Send(ctx, r, id, fmt.Sprintf(handoverPrompt, p.Path)); err != nil {
 		return err
 	}
 	for {
@@ -90,7 +90,7 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, p
 		}
 	}
 	ctx = context.WithoutCancel(ctx) // the deadline bounds the wait only, not the close and start
-	if err := rex.Close(ctx, r, id); err != nil {
+	if err := panes.Close(ctx, r, id); err != nil {
 		return err
 	}
 	_, err = Start(ctx, r, Run(p, checkout, false, nil))

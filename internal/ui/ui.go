@@ -30,7 +30,7 @@ import (
 	"github.com/hionay/plandeck/internal/gitx"
 	"github.com/hionay/plandeck/internal/launch"
 	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/rex"
+	"github.com/hionay/plandeck/internal/panes"
 	"github.com/hionay/plandeck/internal/run"
 )
 
@@ -176,7 +176,7 @@ type Model struct {
 	states    map[string]ghpr.PR
 	seen      map[string]time.Time // PR key -> time of its last good answer
 	kept      map[string]bool      // PR keys showing their last good state after a failed fetch
-	panes     map[string]string    // Rex block ids by label, from the last load
+	panes     map[string]string    // pane ids by label, from the last load
 	live      map[string]string    // plan pane label -> the plan's LastLog when the pane was first seen
 	ended     map[string]string    // plan pane label -> LastLog when its pane went away; in memory only
 	all       bool
@@ -258,19 +258,19 @@ func (m Model) load() tea.Cmd {
 
 // blocks reads the panes; quiet drops errors, for the poll that would otherwise repeat them every tick.
 func (m Model) blocks(gen int, quiet bool) tea.Cmd {
-	if !rex.Available() {
+	if !panes.Available() {
 		return nil
 	}
 	r := m.r
 	return func() tea.Msg {
-		panes, err := rex.Blocks(context.Background(), r)
+		ids, err := panes.Blocks(context.Background(), r)
 		if err != nil {
 			if quiet {
 				return nil
 			}
 			return infoMsg{err: err}
 		}
-		return blocksMsg{gen, panes}
+		return blocksMsg{gen, ids}
 	}
 }
 
@@ -278,7 +278,7 @@ func (m Model) blocks(gen int, quiet bool) tea.Cmd {
 func (m Model) capture(gen int, id string, wait time.Duration) tea.Cmd {
 	r := m.r
 	return tea.Tick(wait, func(time.Time) tea.Msg {
-		out, err := rex.Capture(context.Background(), r, id)
+		out, err := panes.Capture(context.Background(), r, id)
 		if err != nil {
 			out = "capture failed: " + err.Error()
 		}
@@ -543,7 +543,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case startMsg:
 		t, r := msg.t, m.r
-		if t.Bg || rex.Available() {
+		if t.Bg || panes.Available() {
 			return m, func() tea.Msg {
 				out, err := launch.Start(context.Background(), r, t)
 				info := "started " + t.Label
@@ -553,7 +553,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return doneMsg{info, err}
 			}
 		}
-		c := exec.Command(t.Argv[0], t.Argv[1:]...) // no Rex: claude takes the terminal until it exits
+		c := exec.Command(t.Argv[0], t.Argv[1:]...) // no pane backend: claude takes the terminal until it exits
 		c.Dir = t.Dir
 		return m, tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"claude exited (" + t.Label + ")", err} })
 
@@ -759,7 +759,7 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 			return nil, true
 		}
 		r := m.r
-		return func() tea.Msg { return infoMsg{err: rex.Focus(context.Background(), r, id)} }, true
+		return func() tea.Msg { return infoMsg{err: panes.Focus(context.Background(), r, id)} }, true
 	case key.Matches(msg, keyClose):
 		r, merged := m.r, true
 		for _, pr := range p.PRs {
