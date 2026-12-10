@@ -605,3 +605,50 @@ func TestColorSchemeReport(t *testing.T) {
 		t.Fatalf("light report: light=%v", m.light)
 	}
 }
+
+// TestNotify: only a change into an alert tag notifies, never the first computed tag or the
+// first PR fetch after startup.
+func TestNotify(t *testing.T) {
+	_, cfg := setup(t)
+	m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	m.plans = []plan.Plan{{Rel: "alpha/a.md", Project: "alpha", Slug: "a", Status: "active", Repo: "o/r", PRs: []string{"1"}}}
+	m.status = map[string]string{"alpha/a": "active"}
+	key := ghpr.Key("o/r", "1")
+	alerted := func() bool {
+		t.Helper()
+		cmd := m.notify()
+		if cmd == nil {
+			return false
+		}
+		raw, ok := cmd().(tea.RawMsg)
+		if !ok || !strings.Contains(raw.Msg.(string), "plandeck: alpha/a: ") {
+			t.Fatalf("unexpected message %#v", cmd())
+		}
+		return true
+	}
+	m.states[key] = ghpr.PR{State: pending}
+	if alerted() {
+		t.Error("alert while the PR is unfetched")
+	}
+	m.states[key] = ghpr.PR{State: "OPEN", Checks: "fail"}
+	if alerted() {
+		t.Error("alert on the first fetch")
+	}
+	m.states[key] = ghpr.PR{State: "OPEN", Checks: "pass"}
+	if alerted() {
+		t.Error("alert on a clear")
+	}
+	m.states[key] = ghpr.PR{State: "OPEN", Checks: "fail"}
+	if !alerted() {
+		t.Error("no alert on a refetch that turns CI failed")
+	}
+	if alerted() {
+		t.Error("alert repeated with no change")
+	}
+	m.states[key] = ghpr.PR{State: "OPEN", Checks: "pass"}
+	alerted()
+	m.plans[0].Body = "## Log\n- 2026-12-10 ASK: which one?\n"
+	if !alerted() {
+		t.Error("no alert on a new ASK line")
+	}
+}

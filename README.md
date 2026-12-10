@@ -45,7 +45,7 @@ blocked_by: []         # slugs of plans that must be done first
 
 There's no database and no cache. The plan files and GitHub are the only state, so anything you or an agent change shows up within a few seconds, open detail view included. Open PRs are checked again every minute, and `R` refetches everything.
 
-Plans that need you come first, newest first after that, and the tag at the right of the title says why: `fix front matter`, `agent asks`, `close` (every PR merged), `ci failed`, `changes requested`, `no log line`, or `run` (ready and not blocked). Drafts never get a tag.
+Plans that need you come first, newest first after that, and the tag at the right of the title says why: `fix front matter`, `agent asks`, `close` (every PR merged), `ci failed`, `changes requested`, `no log line`, or `run` (ready and not blocked). Drafts never get a tag. When a plan changes into `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` while plandeck runs, it sends a terminal notification (OSC 9, `plandeck: <project>/<slug>: <tag>`); what was already true at startup stays quiet.
 
 `agent asks` means the last line of a ready or active plan's `## Log` is `- YYYY-MM-DD ASK: <question>`. It goes away once any later Log line is written. For agents to use it, add something like this to the Plans section of your CLAUDE.md: "Stuck on a decision only I can make: add `- YYYY-MM-DD ASK: <question>` to the plan's Log and stop. After I answer, add a Log line with the answer before going on."
 
