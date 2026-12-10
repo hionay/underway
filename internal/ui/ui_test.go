@@ -2,6 +2,8 @@ package ui
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -455,8 +457,8 @@ func TestAgentSwitch(t *testing.T) {
 	m := loaded(t, cfg, "alpha/active.md")
 
 	m, _ = press(m, "tab")
-	if m.list.Title != m.baseTitle+" · agy" {
-		t.Fatalf("title %q", m.list.Title)
+	if h := firstLine(m.View().Content); !strings.Contains(h, "· agy") {
+		t.Fatalf("header %q", h)
 	}
 	for _, k := range []string{"g", "G", "h"} {
 		var cmd tea.Cmd
@@ -473,21 +475,21 @@ func TestAgentSwitch(t *testing.T) {
 		t.Errorf("w under agy: %#v", msg)
 	}
 	m, _ = press(m, "tab")
-	if m.list.Title != m.baseTitle {
-		t.Errorf("title back %q", m.list.Title)
+	if h := firstLine(m.View().Content); strings.Contains(h, "agy") {
+		t.Errorf("header after tab back %q", h)
 	}
 
 	m, _ = press(m, "/")
 	m, _ = press(m, "tab")
-	if m.list.Title != m.baseTitle || m.agent != config.Claude {
-		t.Errorf("tab in filter switched the agent: %q", m.list.Title)
+	if h := firstLine(m.View().Content); strings.Contains(h, "agy") || m.agent != config.Claude {
+		t.Errorf("tab in filter switched the agent: %q", h)
 	}
 
 	_, cfg = setup(t)
 	m = loaded(t, cfg, "alpha/active.md")
 	m, _ = press(m, "tab")
-	if m.footer != "only claude is set up: add [agents.<name>] to the config" || m.list.Title != m.baseTitle {
-		t.Errorf("one agent: footer %q title %q", m.footer, m.list.Title)
+	if h := firstLine(m.View().Content); m.footer != "only claude is set up: add [agents.<name>] to the config" || strings.Contains(h, "· claude") {
+		t.Errorf("one agent: footer %q header %q", m.footer, h)
 	}
 }
 
@@ -578,7 +580,7 @@ func TestViewFitsSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for h := 15; h <= 40; h++ {
+	for h := 4; h <= 40; h++ {
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 60, Height: h})
 		tm, _ = tm.Update(plansMsg{plans: ps})
 		for range len(ps) {
@@ -656,5 +658,165 @@ func TestNotify(t *testing.T) {
 	m.plans[0].Body = "## Log\n- 2026-12-10 ASK: which one?\n"
 	if !alerted() {
 		t.Error("no alert on a new ASK line")
+	}
+}
+
+// typeFilter types text into the filter and feeds back the list's match results, which bubbles
+// computes in a Cmd.
+func typeFilter(m Model, text string) Model {
+	m, _ = press(m, "/")
+	for _, k := range text {
+		var cmd tea.Cmd
+		m, cmd = press(m, string(k))
+		for _, msg := range runCmd(cmd) {
+			if fm, ok := msg.(list.FilterMatchesMsg); ok {
+				tm, _ := m.Update(fm)
+				m = tm.(Model)
+			}
+		}
+	}
+	return m
+}
+
+// runCmd returns the messages cmd produces, expanding batches and dropping what takes over 50ms (blink ticks).
+func runCmd(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	ch := make(chan tea.Msg, 1)
+	go func() { ch <- cmd() }()
+	select {
+	case msg := <-ch:
+		if b, ok := msg.(tea.BatchMsg); ok {
+			var out []tea.Msg
+			for _, c := range b {
+				out = append(out, runCmd(c)...)
+			}
+			return out
+		}
+		return []tea.Msg{msg}
+	case <-time.After(50 * time.Millisecond):
+		return nil
+	}
+}
+
+func firstLine(v string) string { return ansi.Strip(strings.SplitN(v, "\n", 2)[0]) }
+
+func TestLoadErrorInFooter(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	tm, _ := m.Update(plansMsg{gen: m.gen, err: errors.New("boom")})
+	m = tm.(Model)
+	lines := strings.Split(m.View().Content, "\n")
+	if m.footer != "error: boom" || !strings.Contains(lines[len(lines)-1], "error: boom") {
+		t.Errorf("footer %q, last line %q", m.footer, lines[len(lines)-1])
+	}
+}
+
+// TestScrollKeepsSelection: moving down a long list keeps the selected row on screen, under
+// the box top that stays at the first line.
+func TestScrollKeepsSelection(t *testing.T) {
+	_, cfg := setup(t)
+	var tm tea.Model = New(cfg, &run.Fake{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
+	m := tm.(Model)
+	var items []list.Item
+	for i := 1; i <= 20; i++ {
+		items = append(items, item{p: plan.Plan{Title: fmt.Sprintf("t%02d", i), Slug: fmt.Sprintf("p%02d", i), Rel: fmt.Sprintf("x/p%02d.md", i), Project: "x", Status: "draft"}})
+	}
+	m.list.SetItems(items)
+	tm = m
+	for range 15 {
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	v := tm.View().Content
+	lines := strings.Split(ansi.Strip(v), "\n")
+	if !strings.Contains(v, "x/p16") || !strings.HasPrefix(lines[1], "  ╭─ DRAFT 20") || len(lines) > 12 {
+		t.Errorf("%d lines:\n%s", len(lines), ansi.Strip(v))
+	}
+}
+
+// TestViewWidths: no screen is wider than the terminal, with a second agent, the retro note
+// and a filter that matches nothing.
+func TestViewWidths(t *testing.T) {
+	_, cfg := setup(t)
+	cfg.Agents["agy"] = config.Agent{Name: "agy", Cmd: []string{"agy", "-i"}}
+	for _, w := range []int{40, 80, 160} {
+		m := loaded(t, cfg, "alpha/active.md")
+		tm, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		m = tm.(Model)
+		m.retro = true
+		m, _ = press(m, "tab")
+		check := func(name string, m Model) {
+			t.Helper()
+			for _, l := range strings.Split(m.View().Content, "\n") {
+				if got := lipgloss.Width(l); got > w {
+					t.Errorf("%s at %d: line is %d wide: %q", name, w, got, ansi.Strip(l))
+				}
+			}
+		}
+		check("list", m)
+		h, _ := press(m, "?")
+		check("help", h)
+		f := typeFilter(m, "zzz")
+		check("filter", f)
+		if v := ansi.Strip(f.View().Content); !strings.Contains(firstLine(v), "0 of") && w > 40 || !strings.Contains(v, "no matches") {
+			t.Errorf("filter at %d:\n%s", w, v)
+		}
+	}
+}
+
+func TestHelpOverlay(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "?")
+	v := ansi.Strip(m.View().Content)
+	if m.help == nil {
+		t.Fatal("? did not open help")
+	}
+	for _, want := range []string{"Navigate", "Plan", "Agent", "App", "next page", "retro"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("missing %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "•") {
+		t.Errorf("stock separator in:\n%s", v)
+	}
+	if line, _, _ := strings.Cut(v[strings.Index(v, "Navigate"):], "\n"); !strings.Contains(line, "Plan") {
+		t.Errorf("groups not side by side: %q", line)
+	}
+	m, _ = press(m, "?")
+	if m.help != nil {
+		t.Error("second ? did not close help")
+	}
+
+	m, _ = press(m, "enter")
+	m, _ = press(m, "?")
+	if m.help == nil {
+		t.Fatal("? in the detail view did not open help")
+	}
+	m, _ = press(m, "esc")
+	if m.help != nil || m.detail == nil {
+		t.Errorf("esc: help %v, detail open %v", m.help != nil, m.detail != nil)
+	}
+	m, _ = press(m, "esc")
+
+	m, _ = press(m, "/")
+	m, _ = press(m, "?")
+	if m.help != nil || m.list.FilterValue() != "?" {
+		t.Errorf("? while typing a filter: help %v, filter %q", m.help != nil, m.list.FilterValue())
+	}
+
+	m = loaded(t, cfg, "alpha/active.md")
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+	m, _ = press(tm.(Model), "?")
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) > 12 {
+		t.Errorf("%d lines at height 12", len(lines))
+	}
+	before := m.help.YOffset()
+	m, _ = press(m, "j")
+	if m.help.YOffset() == before {
+		t.Errorf("j did not scroll: offset %d", before)
 	}
 }

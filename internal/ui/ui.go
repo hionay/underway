@@ -187,41 +187,44 @@ type Model struct {
 	handing map[string]bool   // pane labels with a handover waiting for its Log line
 	tags    map[string]string // plan Rel -> last need tag; absent until its PRs are all fetched, see notify
 
-	height    int       // the terminal's, from the last WindowSizeMsg
-	footer    string    // under the list, wrapped to its width: confirm prompt, result or error
-	confirm   string    // status awaiting y/n for cur, "" when not confirming
-	quitArmed bool      // q was pressed once while a handover waits; the next q quits
-	form      *huh.Form // non-nil while a form is open
-	title     string    // the open form's heading
+	width     int // the terminal's, from the last WindowSizeMsg
+	height    int
+	top       int                    // the list's first body line on screen
+	rs        list.DefaultItemStyles // row colours, per theme
+	retro     bool                   // the monthly retro is due: it is the 1st
+	help      *viewport.Model        // non-nil while the help screen is open
+	footer    string                 // under the list, wrapped to its width: confirm prompt, result or error
+	confirm   string                 // status awaiting y/n for cur, "" when not confirming
+	quitArmed bool                   // q was pressed once while a handover waits; the next q quits
+	form      *huh.Form              // non-nil while a form is open
+	title     string                 // the open form's heading
 	submit    func(m *Model) tea.Cmd
 
-	agent     string // agent for new-pane actions, switched with tab; never saved
-	baseTitle string // the list title without the agent
+	agent string // agent for new-pane actions, switched with tab; never saved
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
-	l := list.New(nil, newDelegate(dragon, true), 0, 0)
-	l.Title = "plandeck"
-	l.SetStatusBarItemName("plan", "plans")
-	if time.Now().Day() == 1 {
-		l.Title += " · monthly retro due, press m"
-	}
-	l.AdditionalFullHelpKeys = func() []key.Binding {
-		ks := []key.Binding{keyOpen, keyRefresh, keyAll, keyNew, keyEdit, keyReady, keyDone, keyDrop, keyDraft, keyRun, keyBg, keyFocus, keyClose, keyHand, keyAgent}
-		for _, a := range cfg.Actions {
-			ks = append(ks, key.NewBinding(key.WithKeys(a.Key), key.WithHelp(a.Key, a.Name)))
-		}
-		return ks
-	}
+	l := list.New(nil, listDelegate(), 0, 0)
+	// plandeck draws the header, rows and footer itself; the list model keeps items, selection, filter and keys.
+	l.SetShowTitle(false)
+	l.SetShowStatusBar(false)
+	l.SetShowPagination(false)
+	l.SetShowHelp(false)
+	l.SetShowFilter(false)
+	l.FilterInput.Prompt = "/ "
 	l.KeyMap.NextPage.SetKeys("right", "l", "pgdown", "f") // "d" is set done
 	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b")         // "h" is handover, "u" set draft
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
+	l.KeyMap.NextPage.SetHelp("→/pgdn", "next page")
+	l.KeyMap.PrevPage.SetHelp("←/pgup", "prev page")
+	l.KeyMap.GoToStart.SetHelp("home", "first")
+	l.KeyMap.GoToEnd.SetHelp("end", "last")
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
 	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, stamp: plan.Stamp(root),
-		agent: config.Claude, baseTitle: l.Title}
+		agent: config.Claude, rs: dragon.itemStyles(true), retro: time.Now().Day() == 1}
 }
 
 func (m Model) Init() tea.Cmd {
@@ -383,27 +386,28 @@ func (m *Model) reorder(force bool) tea.Cmd {
 	return cmd
 }
 
-// fit sizes the list to the terminal less the footer line and one line per box a page can
-// end: each section box's bottom border is drawn under its last row, outside the rows' height.
+// fit sizes the list to the terminal less the header and the footer line; listBody draws the box lines.
 func (m *Model) fit() {
 	if m.height == 0 {
 		return
 	}
-	seen := map[string]bool{}
-	for _, it := range m.list.Items() {
-		seen[it.(item).p.Status] = true
-	}
-	m.list.SetHeight(max(1, m.height-1))
-	reserve := min(max(1, len(seen)), m.list.Paginator.PerPage) // a page of n rows ends at most n boxes
-	m.list.SetHeight(max(1, m.height-1-reserve))
+	m.list.SetSize(m.listWidth(), max(1, m.height-2))
 }
 
+// Update runs update, then keeps the selected row on screen.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	tm, cmd := m.update(msg)
+	mm := tm.(Model)
+	mm.keepVisible()
+	return mm, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.height = msg.Height
-		m.list.SetWidth(msg.Width)
+		m.width, m.height = msg.Width, msg.Height
 		m.fit()
+		m.renderHelp()
 		if m.detail != nil {
 			m.detail.SetWidth(msg.Width)
 			m.detail.SetHeight(msg.Height - 1)
@@ -427,7 +431,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.err != nil {
-			return m, m.list.NewStatusMessage("error: " + msg.err.Error())
+			m.footer = "error: " + msg.err.Error()
+			return m, nil
 		}
 		// states are kept across reloads: an agent writing its plan every few seconds must not cost gh calls.
 		m.panes, m.status = map[string]string{}, map[string]string{}
@@ -604,6 +609,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return doneMsg{p.Rel + " set to " + st, plan.SetStatus(p.Path, st)}
 			}
 		}
+		if m.help != nil {
+			return m.updateHelp(msg)
+		}
 		if m.detail != nil {
 			return m.updateDetail(msg)
 		}
@@ -611,6 +619,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.footer = ""
+		if key.Matches(msg, keyHelp) {
+			m.openHelp()
+			return m, nil
+		}
 		armed := m.quitArmed
 		m.quitArmed = false
 		it, sel := m.list.SelectedItem().(item)
@@ -629,7 +641,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !sel {
 				return m, nil
 			}
-			vp := viewport.New(viewport.WithWidth(m.list.Width()), viewport.WithHeight(m.list.Height()-1))
+			vp := viewport.New(viewport.WithWidth(m.width), viewport.WithHeight(m.height-1))
 			// u, d and h are plan keys here: keep only their ctrl and arrow forms
 			vp.KeyMap.HalfPageUp.SetKeys("ctrl+u")
 			vp.KeyMap.HalfPageDown.SetKeys("ctrl+d")
@@ -871,7 +883,7 @@ func (m Model) hints(p plan.Plan) []key.Binding {
 	return hints(p, pane, m.cfg.Actions, len(m.cfg.AgentNames()))
 }
 
-// switchAgent moves to the next configured agent and shows it in the list title.
+// switchAgent moves to the next configured agent; the header shows it.
 func (m *Model) switchAgent() {
 	names := m.cfg.AgentNames()
 	if len(names) == 1 {
@@ -879,10 +891,6 @@ func (m *Model) switchAgent() {
 		return
 	}
 	m.agent = names[(slices.Index(names, m.agent)+1)%len(names)]
-	m.list.Title = m.baseTitle
-	if m.agent != config.Claude {
-		m.list.Title += " · " + m.agent
-	}
 }
 
 func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1007,6 +1015,9 @@ func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keyAgent):
 		m.switchAgent()
 		return m, nil
+	case key.Matches(msg, keyHelp):
+		m.openHelp()
+		return m, nil
 	}
 	if cmd, ok := m.planKey(msg, m.cur); ok {
 		return m, cmd
@@ -1024,10 +1035,10 @@ func (m *Model) applyTheme(dark bool) {
 	m.pal = &p
 	setTheme(p)
 	m.list.Styles = p.listStyles(dark)
-	m.list.Help.Styles = p.help()
-	m.list.SetDelegate(newDelegate(p, dark))
+	m.rs = p.itemStyles(dark)
 	m.light = !dark
 	m.renderDetail()
+	m.renderHelp()
 }
 
 func (m *Model) renderDetail() {
@@ -1111,36 +1122,24 @@ func (m *Model) renderMarkdown(md string, w int) string {
 
 func (m Model) View() tea.View {
 	var s string
-	f := m.footer
-	wrap := func(w int) {
-		if w > 0 {
-			f = lipgloss.NewStyle().Width(w).Render(f) // wrap: a long path or error must not be cut off
-		}
-	}
 	switch {
 	case m.form != nil:
 		s = bold.Render(m.title) + "\n\n" + m.form.View()
 	case m.closing != nil:
 		s = m.viewClose()
+	case m.help != nil:
+		s = m.helpScreen()
 	case m.detail != nil:
+		f := m.footer
 		if f == "" {
 			f = faint.Render("esc back · j/k scroll · " + hintLine(m.hints(m.cur)))
 		}
-		wrap(m.detail.Width())
-		d := *m.detail // a copy, shortened for a wrapped footer
+		f = lipgloss.NewStyle().Width(m.detail.Width()).Render(f) // wrap: a long path or error must not be cut off
+		d := *m.detail                                            // a copy, shortened for a wrapped footer
 		d.SetHeight(max(1, m.detail.Height()+1-lipgloss.Height(f)))
 		s = d.View() + "\n" + f
 	default:
-		wrap(m.list.Width())
-		l := m.list // a copy, shortened for a wrapped footer; re-paginating keeps the selection on screen
-		l.AdditionalShortHelpKeys = func() []key.Binding {
-			if it, ok := m.list.SelectedItem().(item); ok {
-				return append([]key.Binding{keyOpen}, m.hints(it.p)...)
-			}
-			return []key.Binding{keyOpen}
-		}
-		l.SetHeight(max(1, m.list.Height()+1-lipgloss.Height(f)))
-		s = l.View() + "\n" + f
+		s = m.listScreen()
 	}
 	v := tea.NewView(s)
 	v.AltScreen = true // no BackgroundColor: Rex redraws a pre-switch bg over one set after a theme report

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -181,98 +180,176 @@ func prMarks(p plan.Plan, states map[string]ghpr.PR) string {
 	return strings.Join(out, "  ")
 }
 
-// delegate draws each status section as a box titled with the status and its count. A plan
-// is its top line (the box's top when it starts a section or a page, else blank sides), the
-// title with why it needs you on the right, then status, path, date and PRs; a section's last
-// plan also draws the box's bottom, which Model.fit leaves room for. Its embedded default
-// delegate supplies styles.
-type delegate struct{ list.DefaultDelegate }
-
-func newDelegate(p palette, dark bool) delegate {
+// listDelegate only tells the list how tall a row is: bubbles uses its height for PerPage.
+// Its Render is never called, listBody draws the rows.
+func listDelegate() list.DefaultDelegate {
 	d := list.NewDefaultDelegate()
-	d.Styles = p.itemStyles(dark)
-	d.SetHeight(3)
+	d.SetHeight(2)
 	d.SetSpacing(0)
-	return delegate{d}
+	return d
 }
 
-func (d delegate) Render(w io.Writer, m list.Model, index int, li list.Item) {
-	i, ok := li.(item)
-	if !ok || m.Width() < 5 {
-		return
-	}
-	s := d.Styles
-	frame := lipgloss.NewStyle().Foreground(s.NormalDesc.GetForeground())
-	side, title := frame, s.NormalTitle.UnsetPadding()
-	if index == m.Index() && m.FilterState() != list.Filtering {
-		side, title = lipgloss.NewStyle().Foreground(s.SelectedTitle.GetForeground()), s.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
-	}
-	width := m.Width() - 4 // "│ " and " │"
+// rowSpan is where row i sits in the list body: lines [start, end), and whether it opens or closes a box.
+type rowSpan struct {
+	start, end    int
+	opens, closes bool
+}
 
-	tag := need(i.p, i.states, i.status, i.ended)
-	tagW := 0
-	if ansi.StringWidth(tag)+3 > width { // too narrow for a tag and a title letter
-		tag = ""
-	}
-	if tag != "" {
-		tagW = ansi.StringWidth(tag) + 2
-	}
-	head := ansi.Truncate(i.p.Title, width-tagW, "…")
-	if f := m.FilterState(); f == list.Filtering || f == list.FilterApplied {
-		head = lipgloss.StyleRunes(head, m.MatchesForItem(index), title.Inherit(s.FilterMatch), title)
-	} else {
-		head = title.Render(head)
-	}
-	if tag != "" {
-		head += strings.Repeat(" ", max(2, width-ansi.StringWidth(head)-ansi.StringWidth(tag))) + needStyle[tag].Bold(true).Render(tag)
-	}
-
-	st, ok := statusStyle[i.p.Status]
-	if !ok {
-		st = faint
-	}
-	meta := []string{st.Render(fmt.Sprintf("%-7s", i.p.Status)), strings.TrimSuffix(i.p.Rel, ".md")}
-	if c := i.p.Created; !c.IsZero() {
-		layout := "Jan 2"
-		if c.Year() != time.Now().Year() {
-			layout = "Jan 2 2006"
+// spans lays the rows out: two lines each, plus one for the box top it opens and one for the box
+// bottom it closes. With sections off the rows are one box.
+func spans(items []list.Item, sections bool) []rowSpan {
+	status := func(i int) string { return items[i].(item).p.Status }
+	sp := make([]rowSpan, len(items))
+	line := 0
+	for i := range items {
+		r := rowSpan{start: line, opens: i == 0 || (sections && status(i) != status(i-1)),
+			closes: i == len(items)-1 || (sections && status(i) != status(i+1))}
+		r.end = line + 2
+		if r.opens {
+			r.end++
 		}
-		meta = append(meta, faint.Render(c.Format(layout)))
+		if r.closes {
+			r.end++
+		}
+		sp[i], line = r, r.end
 	}
-	if prs := prMarks(i.p, i.states); prs != "" {
-		meta = append(meta, prs)
+	return sp
+}
+
+// scroll returns the first body line to show so row sel is on screen in h lines. When the first
+// line is not a box top the renderer draws the box top over it, so sel's title stays off it.
+func scroll(sp []rowSpan, sel, top, h int) int {
+	if len(sp) == 0 || h <= 0 {
+		return 0
 	}
-	if _, ok := i.panes[i.p.Label()]; ok {
-		meta = append(meta, cyan.Render("▶ pane"))
+	sel = min(max(sel, 0), len(sp)-1)
+	total := sp[len(sp)-1].end
+	hi := sp[sel].start // highest top that still shows the row's first line
+	if !sp[sel].opens && hi > 0 && h > 1 {
+		hi-- // that line would be covered by the sticky box top
 	}
-	lines := []string{head, ansi.Truncate(strings.Join(meta, "  "), width, "…")}
-	if m.FilterState() == list.Filtering && m.FilterValue() == "" {
-		for j, l := range lines {
-			lines[j] = s.DimmedTitle.UnsetPadding().Render(ansi.Strip(l))
+	top = max(top, sp[sel].end-h)
+	top = min(top, hi)
+	return min(max(top, 0), max(0, total-h))
+}
+
+// listBody draws the visible rows of l as status boxes, at most h lines from line top (moved
+// as far as needed to keep the selected row on screen), w wide. Each row is its title with why it
+// needs you on the right, then path, date and PRs in columns shared by every row.
+func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
+	items := l.VisibleItems()
+	if h <= 0 || w < 5 {
+		return ""
+	}
+	if len(items) == 0 {
+		if l.FilterState() != list.Unfiltered {
+			return faint.Render("no matches")
+		}
+		return faint.Render("no plans · n new plan")
+	}
+	sections := l.FilterState() == list.Unfiltered // filtered rows are in match order: one box
+	sp := spans(items, sections)
+	top = scroll(sp, l.Index(), top, h)
+	inner := w - 4 // "│ " and " │"
+
+	pathW, dateW := 0, 6
+	for _, it := range items {
+		p := it.(item).p
+		pathW = max(pathW, ansi.StringWidth(strings.TrimSuffix(p.Rel, ".md")))
+		if !p.Created.IsZero() && p.Created.Year() != time.Now().Year() {
+			dateW = 11
 		}
 	}
+	pathW = min(pathW, (w-2)*40/100)
 
-	items := m.VisibleItems()
-	start, end := m.Paginator.GetSliceBounds(len(items))
-	sections := m.FilterState() == list.Unfiltered // filtered rows are in match order: one box
-	status := func(j int) string { return items[j].(item).p.Status }
-	out := []string{strings.Repeat(" ", m.Width()-2)}
-	if index == start || (sections && status(index-1) != i.p.Status) {
+	frame := lipgloss.NewStyle().Foreground(rs.NormalDesc.GetForeground())
+	boxTop := func(status string) string {
 		label := ""
 		if sections {
-			label = sectionLabel(items, i.p.Status, m.Width()-3)
+			label = sectionLabel(items, status, w-3)
 		}
-		out[0] = frame.Render("╭─") + label + frame.Render(strings.Repeat("─", max(0, m.Width()-3-ansi.StringWidth(label)))+"╮")
-	} else {
-		out[0] = frame.Render("│" + out[0] + "│")
+		return frame.Render("╭─") + label + frame.Render(strings.Repeat("─", max(0, w-3-ansi.StringWidth(label)))+"╮")
 	}
-	for _, l := range lines {
-		out = append(out, side.Render("│")+" "+l+strings.Repeat(" ", max(0, width-ansi.StringWidth(l)))+" "+side.Render("│"))
+	filtering, dim := l.FilterState() == list.Filtering, l.FilterState() == list.Filtering && l.FilterValue() == ""
+
+	var out []string
+	for i, it := range items {
+		r := sp[i]
+		if r.end <= top || r.start >= top+h {
+			continue
+		}
+		x := it.(item)
+		side, title := frame, rs.NormalTitle.UnsetPadding()
+		if i == l.Index() && !filtering {
+			side, title = lipgloss.NewStyle().Foreground(rs.SelectedTitle.GetForeground()), rs.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
+		}
+
+		tag := need(x.p, x.states, x.status, x.ended)
+		tagW := 0
+		if ansi.StringWidth(tag)+3 > inner { // too narrow for a tag and a title letter
+			tag = ""
+		}
+		if tag != "" {
+			tagW = ansi.StringWidth(tag) + 2
+		}
+		head := ansi.Truncate(x.p.Title, inner-tagW, "…")
+		if f := l.FilterState(); f == list.Filtering || f == list.FilterApplied {
+			head = lipgloss.StyleRunes(head, l.MatchesForItem(i), title.Inherit(rs.FilterMatch), title)
+		} else {
+			head = title.Render(head)
+		}
+		if tag != "" {
+			head += strings.Repeat(" ", max(2, inner-ansi.StringWidth(head)-ansi.StringWidth(tag))) + needStyle[tag].Bold(true).Render(tag)
+		}
+
+		path := ansi.Truncate(strings.TrimSuffix(x.p.Rel, ".md"), pathW, "…")
+		date := ""
+		if c := x.p.Created; !c.IsZero() {
+			layout := "Jan 2"
+			if c.Year() != time.Now().Year() {
+				layout = "Jan 2 2006"
+			}
+			date = c.Format(layout)
+		}
+		meta := path + strings.Repeat(" ", pathW-ansi.StringWidth(path)) + "  " + faint.Render(fmt.Sprintf("%*s", dateW, date))
+		if prs := prMarks(x.p, x.states); prs != "" {
+			meta += "  " + prs
+		}
+		if _, ok := x.panes[x.p.Label()]; ok {
+			meta += "  " + cyan.Render("▶ pane")
+		}
+		lines := []string{head, ansi.Truncate(meta, inner, "…")}
+		if dim {
+			for j, ln := range lines {
+				lines[j] = rs.DimmedTitle.UnsetPadding().Render(ansi.Strip(ln))
+			}
+		}
+
+		var rows []string
+		if r.opens {
+			rows = append(rows, boxTop(x.p.Status))
+		}
+		for _, ln := range lines {
+			rows = append(rows, side.Render("│")+" "+ln+strings.Repeat(" ", max(0, inner-ansi.StringWidth(ln)))+" "+side.Render("│"))
+		}
+		if r.closes {
+			rows = append(rows, frame.Render("╰"+strings.Repeat("─", w-2)+"╯"))
+		}
+		for k, ln := range rows {
+			if at := r.start + k; at >= top && at < top+h {
+				out = append(out, ln)
+			}
+		}
 	}
-	if index == end-1 || (sections && status(index+1) != i.p.Status) {
-		out = append(out, frame.Render("╰"+strings.Repeat("─", m.Width()-2)+"╯"))
+	// A first line inside a box is replaced by the box's top, so the section label never scrolls away.
+	// A box's own bottom stays: nothing of that box is left below it.
+	if top > 0 && h > 1 {
+		i := slices.IndexFunc(sp, func(r rowSpan) bool { return top >= r.start && top < r.end })
+		if r := sp[i]; !(top == r.start && r.opens) && !(top == r.end-1 && r.closes) {
+			out[0] = boxTop(items[i].(item).p.Status)
+		}
 	}
-	fmt.Fprint(w, strings.Join(out, "\n"))
+	return strings.Join(out, "\n")
 }
 
 // sectionLabel is a section box's title: the status and how many plans have it, cut to max.
