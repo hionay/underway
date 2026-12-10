@@ -29,6 +29,8 @@ type Plan struct {
 	// Created is local midnight of the first dated Log line, else the file's mtime;
 	// zero when the file could not be read.
 	Created time.Time
+	// Touched is local midnight of the last dated Log line, else Created.
+	Touched time.Time
 }
 
 // Label names the plan's Rex pane; the project keeps same-slug plans in different projects apart.
@@ -109,13 +111,18 @@ func Load(root, path string) (Plan, error) {
 	for line := range strings.SplitSeq(p.Section("Log"), "\n") {
 		if len(line) >= 12 && strings.HasPrefix(line, "- ") && (len(line) == 12 || line[12] == ' ') {
 			if t, err := time.ParseInLocation(time.DateOnly, line[2:12], time.Local); err == nil {
-				p.Created = t
-				return p, nil
+				if p.Created.IsZero() {
+					p.Created = t
+				}
+				p.Touched = t
 			}
 		}
 	}
-	if fi, err := os.Stat(path); err == nil {
-		p.Created = fi.ModTime()
+	if p.Created.IsZero() {
+		if fi, err := os.Stat(path); err == nil {
+			p.Created = fi.ModTime()
+		}
+		p.Touched = p.Created
 	}
 	return p, nil
 }

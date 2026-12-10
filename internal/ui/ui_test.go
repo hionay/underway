@@ -143,7 +143,7 @@ func TestLiveReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Close()
-	wait("2026-01-03", 8*time.Second) // one word: glamour puts escape codes around spaces
+	wait("2026\u201101\u201103", 8*time.Second) // one word: glamour puts escape codes around spaces
 	if got := len(r.Calls()); got != calls {
 		t.Errorf("reload made %d gh calls", got-calls)
 	}
@@ -429,7 +429,7 @@ func TestDetailMarkdown(t *testing.T) {
 			t.Errorf("raw markdown %q left in:\n%s", bad, c)
 		}
 	}
-	for _, want := range []string{"bold", "echo hi", "Alpha one", "alpha/active · o/r", "blocked by other", "PRs #1 …  #2 …", "Log", "2026-01-01 a"} {
+	for _, want := range []string{"bold", "echo hi", "Alpha one", "alpha/active · o/r", "blocked by other", "PRs #1 …  #2 …", "Log", "2026\u201101\u201101 a"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("missing %q in:\n%s", want, c)
 		}
@@ -859,6 +859,40 @@ func TestSplitPreview(t *testing.T) {
 	}
 }
 
+func TestTidy(t *testing.T) {
+	in := "See https://github.com/Globex/issues/issues/4180 and <https://github.com/o/r/pull/7>, " +
+		"comment https://github.com/o/r/issues/1#issuecomment-99. Keep [the PR](https://github.com/o/r/pull/8). On 2026-12-08."
+	want := "See Globex/issues#4180 and o/r#7, comment o/r#1 comment. Keep [the PR](https://github.com/o/r/pull/8). On 2026\u201112\u201108."
+	if got := tidy(in); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	for in, want := range map[string]string{
+		"https://github.com/o/r/pull/12/files.":                       "o/r#12.",
+		"see https://github.com/o/r/pull/12#discussion_r9":            "see o/r#12",
+		"https://github.com/o/r/pull/12?x=1, then":                    "o/r#12, then",
+		"[d](plans/2026-12-08-foo.md) and [e](2026-12-08.md)":         "[d](plans/2026-12-08-foo.md) and [e](2026-12-08.md)",
+		"run `date -d 2026-12-08` or `https://github.com/o/r/pull/1`": "run `date -d 2026-12-08` or `https://github.com/o/r/pull/1`",
+		"```sh\ndate -d 2026-12-08\n```\n2026-12-08":                  "```sh\ndate -d 2026-12-08\n```\n2026\u201112\u201108",
+		"[1]: https://github.com/o/r/pull/3":                          "[1]: https://github.com/o/r/pull/3",
+	} {
+		if got := tidy(in); got != want {
+			t.Errorf("tidy(%q)\n got  %q\n want %q", in, got, want)
+		}
+	}
+}
+
+// TestDateNotSplit: at every wrap width a date in the detail view stays on one line.
+func TestDateNotSplit(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	p := plan.Plan{Title: "T", Body: "Handed back on 2026-12-08 by the owner."}
+	for w := 20; w <= 40; w++ {
+		if out := ansi.Strip(m.detailContent(p, w, "")); !strings.Contains(out, "2026\u201112\u201108") {
+			t.Errorf("width %d split the date:\n%s", w, out)
+		}
+	}
+}
+
 func TestHelpOverlay(t *testing.T) {
 	_, cfg := setup(t)
 	m := loaded(t, cfg, "alpha/active.md")
@@ -867,7 +901,7 @@ func TestHelpOverlay(t *testing.T) {
 	if m.help == nil {
 		t.Fatal("? did not open help")
 	}
-	for _, want := range []string{"Navigate", "Plan", "Agent", "App", "next page", "retro"} {
+	for _, want := range []string{"Navigate", "Plan", "Agent", "page down", "close checklist", "hide/show preview", "retro"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}

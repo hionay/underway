@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -61,7 +62,7 @@ var (
 	keyRun     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "run in a pane"))
 	keyBg      = key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "run in background"))
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
-	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close ritual"))
+	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close checklist"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 	keyAgent   = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch agent"))
 	keyPreview = key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "hide/show preview"))
@@ -219,8 +220,8 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b")         // "h" is handover, "u" set draft
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
-	l.KeyMap.NextPage.SetHelp("→/pgdn", "next page")
-	l.KeyMap.PrevPage.SetHelp("←/pgup", "prev page")
+	l.KeyMap.NextPage.SetHelp("→/pgdn", "page down")
+	l.KeyMap.PrevPage.SetHelp("←/pgup", "page up")
 	l.KeyMap.GoToStart.SetHelp("home", "first")
 	l.KeyMap.GoToEnd.SetHelp("end", "last")
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
@@ -1068,7 +1069,7 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 	b.WriteString(bold.Render(p.Title) + "\n")
 	b.WriteString(faint.Render(strings.Join(facts, " · ")) + "\n")
 	if len(p.PRs) > 0 {
-		b.WriteString(faint.Render("PRs ") + prMarks(p, m.states) + "\n")
+		b.WriteString(faint.Render("PRs ") + prMarks(p, p.PRs, m.states) + "\n")
 	}
 	if len(p.BlockedBy) > 0 {
 		b.WriteString(faint.Render("blocked by ") + strings.Join(p.BlockedBy, ", ") + "\n")
@@ -1095,7 +1096,7 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 		md = append(md, "## Log\n\n"+strings.Join(lines, "\n"))
 	}
 	if s := strings.Join(md, "\n\n"); strings.TrimSpace(s) != "" {
-		content += m.renderMarkdown(s, w) + "\n"
+		content += m.renderMarkdown(tidy(s), w) + "\n"
 	}
 	if tail != "" {
 		lines := strings.Split(strings.TrimRight(tail, "\n"), "\n")
@@ -1103,6 +1104,63 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 		content += wrap.Render("\n"+accent.Bold(true).Render("Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
 	}
 	return content
+}
+
+var (
+	ghURL   = regexp.MustCompile(`(\]\()?<?https://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/(\d+)(?:/[\w/-]*)?(#issuecomment-\d+)?(?:[?#][^\s)>.,;]*)?>?`)
+	isoDate = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
+	refDef  = regexp.MustCompile(`^ {0,3}\[[^\]]+\]:`)
+)
+
+// tidy readies plan markdown for the detail view: bare GitHub issue and PR URLs become
+// owner/repo#n refs (a [text](url) link keeps its URL), and ISO dates get non-breaking
+// hyphens so wrapping never splits one. Code, link reference definitions and words that
+// hold a path or link are left alone, so nothing copyable or clickable changes.
+func tidy(md string) string {
+	lines := strings.Split(md, "\n")
+	fence := ""
+	for i, l := range lines {
+		t := strings.TrimLeft(l, " ")
+		switch {
+		case fence != "":
+			if strings.HasPrefix(t, fence) {
+				fence = ""
+			}
+			continue
+		case strings.HasPrefix(t, "```"), strings.HasPrefix(t, "~~~"):
+			fence = t[:3]
+			continue
+		case refDef.MatchString(l):
+			continue
+		}
+		parts := strings.Split(l, "`") // odd parts are inline code
+		for j := 0; j < len(parts); j += 2 {
+			parts[j] = tidyText(parts[j])
+		}
+		lines[i] = strings.Join(parts, "`")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func tidyText(s string) string {
+	s = ghURL.ReplaceAllStringFunc(s, func(u string) string {
+		if strings.HasPrefix(u, "](") {
+			return u
+		}
+		g := ghURL.FindStringSubmatch(u)
+		ref := g[2] + "#" + g[3]
+		if g[4] != "" {
+			ref += " comment"
+		}
+		return ref
+	})
+	words := strings.Split(s, " ")
+	for i, w := range words {
+		if !strings.Contains(w, "/") && !strings.Contains(w, "](") {
+			words[i] = isoDate.ReplaceAllString(w, "$1\u2011$2\u2011$3")
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // mdCache holds one Glamour render; its inputs fix the output.
