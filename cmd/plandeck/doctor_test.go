@@ -21,9 +21,9 @@ func TestDoctor(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte("[projects]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	missing := ""
+	missing := map[string]bool{}
 	r := &run.Fake{Fn: func(name string, _ []string) ([]byte, error) {
-		if name == missing {
+		if missing[name] {
 			return nil, errors.New("not found")
 		}
 		return nil, nil
@@ -78,9 +78,22 @@ func TestDoctor(t *testing.T) {
 	}
 
 	// gh failing is named with its fix
-	missing = "gh"
+	missing["gh"] = true
 	out.Reset()
 	if err := doctor(context.Background(), &out, r, src, dest, cfg); err == nil || !strings.Contains(out.String(), "gh auth login") {
 		t.Fatalf("err=%v out:\n%s", err, out.String())
+	}
+	delete(missing, "gh")
+
+	// tmux alone is enough for panes; neither fails
+	missing["rex"] = true
+	out.Reset()
+	if err := doctor(context.Background(), &out, r, src, dest, cfg); err != nil {
+		t.Fatalf("tmux only: err=%v out:\n%s", err, out.String())
+	}
+	missing["tmux"] = true
+	out.Reset()
+	if err := doctor(context.Background(), &out, r, src, dest, cfg); err == nil || !strings.Contains(out.String(), "FAIL  rex or tmux") {
+		t.Fatalf("no panes: err=%v out:\n%s", err, out.String())
 	}
 }
