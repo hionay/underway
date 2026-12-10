@@ -4,7 +4,7 @@
 
 plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows every plan with live PR states and starts Claude for you in a Rex or tmux pane, with the right prompt in the right directory.
 
-![plandeck: the list, grouping by project, the detail view and help](docs/demo.gif)
+![plandeck: the list, grouping by project, the detail view, help and switching agents](docs/demo.gif)
 
 ## Install
 
@@ -65,9 +65,10 @@ Plans that need you come first, then the most recently touched. The tag on the r
 | `no log line` | the agent's pane closed without writing to the Log |
 | `fix front matter` | the front matter is missing or invalid |
 
+`/plan-implement` tells the agent to write the `ASK:` line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
+
 A plan that turns `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` sends a terminal notification. PRs show `●` open, `✓` merged, `✕` closed, plus `✗ci` / `…ci` and `changes` / `approved` on open ones. `▶ pane` means the agent's pane is open. A PR written as `owner/repo#n` is looked up in that repo. If `gh` fails, the last known state stays and the header shows its age.
 
-`/plan-implement` tells the agent to write that line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
 
 ## Keys
 
@@ -113,7 +114,7 @@ api = "~/src/api"
 
 With `auto_run` set, plandeck open in Rex or tmux starts Claude in a pane for each `ready` plan whose blockers are done, that has a saved checkout and no worktree yet, while fewer than that many plan panes are open. It starts at most one plan every 3 seconds. A plan that already has a worktree ran and stopped, so it is never restarted. Each plan is tried once per session: one that started, or whose check or start failed, is skipped until plandeck restarts. The header shows `auto N/M` and each start sends a notification. Setting a plan `ready` with `r` can start it within seconds.
 
-To run new-pane actions with another agent CLI, define it and give each action a prompt for it. `tab` switches agents and the header shows any agent other than Claude; each start of the app begins on Claude.
+To run plans with `g` and new-pane actions with another agent CLI, define it and give each action a prompt for it. Auto-run always starts Claude. `tab` switches agents and the header shows any agent other than Claude; each start of the app begins on Claude.
 
 ```toml
 [agents.agy]
@@ -136,7 +137,7 @@ Under another agent, actions without a prompt for it are refused. `g` runs the p
 plandeck ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
 plandeck new <slug> [title...]   # create a draft, print its path
 plandeck install-skills [-f]     # install or update the skills
-plandeck doctor                  # check git, gh, claude, rex, the skills and the config; exits 1 on a failure
+plandeck doctor                  # check git, gh, claude, Rex or tmux, the skills and the config; exits 1 on a failure
 ```
 
 The TUI also checks for missing skills at startup and shows `skills missing: plandeck install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.

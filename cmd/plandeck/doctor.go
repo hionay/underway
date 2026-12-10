@@ -32,7 +32,11 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 	report("git", has("git", "--version"), "install git")
 	report("gh auth", has("gh", "auth", "status"), "gh auth login")
 	report("claude", has("claude", "--version"), "install Claude Code and put claude on PATH")
-	report("rex", has("rex", "--version"), "install Rex; plandeck opens panes through it") // tmux once tmux-panes lands
+	panes := has("rex", "--version")
+	if panes != nil {
+		panes = has("tmux", "-V")
+	}
+	report("rex or tmux", panes, "install Rex or tmux 3.0+; plandeck opens agent panes in them")
 
 	var serr error
 	var bad []string
