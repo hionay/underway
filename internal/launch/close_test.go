@@ -77,6 +77,7 @@ func branchExists(co string) bool {
 }
 
 func TestClose(t *testing.T) {
+	t.Setenv("REX_BLOCK", "block:me")
 	panes := map[string]string{"proj/s": "block:9"}
 	ctx := context.Background()
 

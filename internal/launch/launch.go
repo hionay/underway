@@ -165,7 +165,7 @@ func Send(ctx context.Context, r run.Runner, a config.Action, p plan.Plan) error
 // pane is the id and agent of p's pane; what names the caller in errors.
 func pane(ctx context.Context, r run.Runner, what string, p plan.Plan) (id, agent string, err error) {
 	if !panes.Available() {
-		return "", "", errors.New(what + " needs Rex: it sends into the plan's pane")
+		return "", "", errors.New(what + " needs Rex or tmux: it sends into the plan's pane")
 	}
 	ids, err := panes.Blocks(ctx, r)
 	if err != nil {
@@ -179,7 +179,7 @@ func pane(ctx context.Context, r run.Runner, what string, p plan.Plan) (id, agen
 }
 
 // Start runs t in a pane: a new labelled pane, or detached for Bg (returning claude's output).
-// Outside Rex the caller suspends the TUI and runs t.Argv itself.
+// Outside Rex and tmux the caller suspends the TUI and runs t.Argv itself.
 func Start(ctx context.Context, r run.Runner, t Target) (string, error) {
 	if t.Bg {
 		out, err := r.OutputIn(ctx, t.Dir, t.Argv[0], t.Argv[1:]...)
