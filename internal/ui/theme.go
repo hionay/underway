@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 
 	"charm.land/bubbles/v2/help"
@@ -10,6 +11,12 @@ import (
 
 	"github.com/hionay/plandeck/internal/plan"
 )
+
+// hex is c as #rrggbb, the form Glamour's style config takes.
+func hex(c color.Color) string {
+	r, g, b, _ := c.RGBA()
+	return fmt.Sprintf("#%02x%02x%02x", r>>8, g>>8, b>>8)
+}
 
 // palette is a Kanagawa variant: dragon on a dark terminal, lotus on a light one.
 type palette struct {

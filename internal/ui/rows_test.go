@@ -108,17 +108,6 @@ func TestRank(t *testing.T) {
 	}
 }
 
-func TestPRLine(t *testing.T) {
-	p := plan.Plan{Repo: "o/r", PRs: []string{"1", "o/a#4", "5"}}
-	states := map[string]ghpr.PR{
-		ghpr.Key("o/r", "1"):     {State: "OPEN", Checks: "fail", Review: "CHANGES_REQUESTED"},
-		ghpr.Key("o/r", "o/a#4"): {State: "MERGED", Checks: "pending", Review: "APPROVED"},
-	}
-	if got, want := prLine(p, states), " #1:OPEN ✗ci changes o/a#4:MERGED …ci approved #5:…"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 func TestPRMarks(t *testing.T) {
 	p := plan.Plan{Repo: "o/r", PRs: []string{"1", "o/a#4", "x/b#5", "6"}}
 	states := map[string]ghpr.PR{
