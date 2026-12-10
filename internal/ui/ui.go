@@ -312,10 +312,10 @@ func (m Model) fetch(gen int, repo, pr string) tea.Cmd {
 
 // debrief notes plan panes that appeared or went away. One that went away while its plan's
 // last Log line was the same as when it appeared goes into m.ended: the agent left no Log line.
-func (m *Model) debrief(panes map[string]string) {
+func (m *Model) debrief(ids map[string]string) {
 	for _, p := range m.plans {
 		l := p.Label()
-		if _, _, on := launch.PaneOf(panes, p); on {
+		if _, _, on := launch.PaneOf(ids, p); on {
 			if _, seen := m.live[l]; !seen {
 				m.live[l] = p.LastLog()
 				delete(m.ended, l)
@@ -330,7 +330,7 @@ func (m *Model) debrief(panes map[string]string) {
 		}
 	}
 	for l := range m.live { // its plan is no longer loaded
-		if _, on := panes[l]; !on {
+		if _, on := ids[l]; !on {
 			delete(m.live, l)
 		}
 	}

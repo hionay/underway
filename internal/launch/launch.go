@@ -35,9 +35,9 @@ func exists(dir string) bool {
 }
 
 // Preflight returns why p must not run, nil if it may. siblings are the plans of
-// p's project, done ones included; panes are pane ids by label.
-func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, panes map[string]string) error {
-	if _, _, ok := PaneOf(panes, p); ok {
+// p's project, done ones included; ids are pane ids by label.
+func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, ids map[string]string) error {
+	if _, _, ok := PaneOf(ids, p); ok {
 		return fmt.Errorf("%s already has a pane, press a to focus it", p.Slug)
 	}
 	if p.Status != "ready" && !(p.Status == "active" && hasWT) {
@@ -134,14 +134,14 @@ func fill(s string, p plan.Plan) string {
 	return strings.NewReplacer("{slug}", p.Slug, "{path}", p.Path, "{plans}", filepath.Dir(filepath.Dir(p.Path))).Replace(s)
 }
 
-// PaneOf finds p's pane among panes (ids by label) and the agent it runs: "<label>" is claude,
+// PaneOf finds p's pane among ids (ids by label) and the agent it runs: "<label>" is claude,
 // "<label>@<agent>" another agent. Action panes ("<label>:review@agy") never match.
-func PaneOf(panes map[string]string, p plan.Plan) (id, agent string, ok bool) {
+func PaneOf(ids map[string]string, p plan.Plan) (id, agent string, ok bool) {
 	l := p.Label()
-	if id, ok := panes[l]; ok {
+	if id, ok := ids[l]; ok {
 		return id, config.Claude, true
 	}
-	for k, id := range panes {
+	for k, id := range ids {
 		if name, found := strings.CutPrefix(k, l+"@"); found && name != "" && !strings.ContainsAny(name, ":/@") {
 			return id, name, true
 		}
