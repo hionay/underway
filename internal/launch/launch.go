@@ -96,7 +96,10 @@ func implementPrompt(path string) string {
 	if err != nil {
 		panic(err) // embedded
 	}
-	_, body, _ := strings.Cut(strings.TrimPrefix(string(b), "---\n"), "\n---\n")
+	_, body, ok := strings.Cut(strings.TrimPrefix(string(b), "---\n"), "\n---\n")
+	if !ok {
+		panic("plan-implement/SKILL.md has no front matter") // embedded
+	}
 	return strings.ReplaceAll(strings.TrimSpace(body), "$ARGUMENTS", path)
 }
 

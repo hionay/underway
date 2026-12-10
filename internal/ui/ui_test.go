@@ -487,6 +487,33 @@ func TestDetailFrame(t *testing.T) {
 	}
 }
 
+// TestArgsSubmitAgent: submitting the g form under another agent makes the worktree first; its failure is shown, not started.
+func TestArgsSubmitAgent(t *testing.T) {
+	_, cfg := setup(t)
+	agy := config.Agent{Name: "agy", Cmd: []string{"agy", "-i"}}
+	m := loaded(t, cfg, "alpha/active.md")
+	var failWT bool
+	m.r = &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		if failWT && slices.Contains(args, "worktree") {
+			return nil, errors.New("worktree boom")
+		}
+		return nil, nil
+	}}
+	co := t.TempDir()
+	for _, fail := range []bool{true, false} {
+		failWT = fail
+		m.askArgs(argsMsg{p: m.plans[0], checkout: co, ag: agy})
+		msg := m.submit(&m)()
+		if fail {
+			if im, ok := msg.(infoMsg); !ok || im.err == nil || im.err.Error() != "worktree boom" {
+				t.Errorf("failing worktree: %#v", msg)
+			}
+		} else if sm, ok := msg.(startMsg); !ok || !strings.HasSuffix(sm.t.Label, "@agy") {
+			t.Errorf("start: %#v", msg)
+		}
+	}
+}
+
 func TestAgentSwitch(t *testing.T) {
 	_, cfg := setup(t)
 	cfg.Agents["agy"] = config.Agent{Name: "agy", Cmd: []string{"agy", "-i"}}
