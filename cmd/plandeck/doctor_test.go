@@ -85,7 +85,13 @@ func TestDoctor(t *testing.T) {
 	}
 	delete(missing, "gh")
 
-	// tmux alone is enough for panes; neither fails
+	// either rex or tmux is enough for panes; neither fails
+	missing["tmux"] = true
+	out.Reset()
+	if err := doctor(context.Background(), &out, r, src, dest, cfg); err != nil {
+		t.Fatalf("rex only: err=%v out:\n%s", err, out.String())
+	}
+	delete(missing, "tmux")
 	missing["rex"] = true
 	out.Reset()
 	if err := doctor(context.Background(), &out, r, src, dest, cfg); err != nil {
