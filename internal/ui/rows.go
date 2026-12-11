@@ -247,7 +247,7 @@ func scroll(sp []rowSpan, sel, top, h int) int {
 
 // listBody draws the visible rows of l as status or project boxes, at most h lines from line top (moved
 // as far as needed to keep the selected row on screen), w wide. Each row is its title with why it
-// needs you on the right, then path, date and PRs in columns shared by every row.
+// needs you on the right, then, indented under it, path, date and PRs in columns shared by every row.
 func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	items := l.VisibleItems()
 	if h <= 0 || w < 5 {
@@ -283,7 +283,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 			continue
 		}
 		x := it.(item)
-		side, title := frame, rs.NormalTitle.UnsetPadding()
+		side, title := frame, rs.NormalTitle.UnsetPadding().Bold(true)
 		if i == l.Index() && !filtering {
 			side, title = lipgloss.NewStyle().Foreground(rs.SelectedTitle.GetForeground()), rs.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
 		}
@@ -307,7 +307,8 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		}
 
 		path := ansi.Truncate(x.path(sections), pathW, "…")
-		meta := faint.Render(path + strings.Repeat(" ", pathW-ansi.StringWidth(path)))
+		// indented under its title, so the two lines read as one plan
+		meta := "  " + faint.Render(path+strings.Repeat(" ", pathW-ansi.StringWidth(path)))
 		if stW > 0 { // the box no longer says the status
 			meta += "  " + styleOf(x.p.Status).Render(fmt.Sprintf("%-*s", stW, x.p.Status))
 		}
@@ -429,7 +430,7 @@ func fitWidth(items []list.Item) int {
 		if tag := need(x.p, x.states, x.status, x.ended); tag != "" {
 			head += 2 + ansi.StringWidth(tag)
 		}
-		meta := pathW + 2 + dateW
+		meta := 2 + pathW + 2 + dateW
 		if stW > 0 {
 			meta += 2 + stW
 		}
