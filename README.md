@@ -152,3 +152,7 @@ The TUI also checks for missing skills at startup and shows `skills missing: pla
 - Removing a worktree deletes its ignored files too, such as `.env`.
 - A handover closes the pane on the plan's next Log change, so don't edit that plan by hand meanwhile.
 - If `~/plans` is a git repo, closing commits that plan file. Commit other edits yourself.
+
+## License
+
+[MIT](LICENSE)
