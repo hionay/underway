@@ -967,7 +967,7 @@ func (m *Model) askArgs(a argsMsg) tea.Cmd {
 	}
 	in := huh.NewInput().Title("Extra " + a.ag.Name + " args (enter for none)").Value(&extra)
 	if a.ag.Name == config.Claude {
-		in.Placeholder("--model sonnet")
+		in.Placeholder("e.g. --model sonnet")
 	}
 	r := m.r
 	return m.openForm("Run "+a.p.Slug+" "+how, func(*Model) tea.Cmd {
