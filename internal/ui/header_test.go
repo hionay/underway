@@ -137,3 +137,13 @@ func TestHeaderStaleSkills(t *testing.T) {
 		t.Errorf("header: %q", got)
 	}
 }
+
+func TestHeaderNarrowCrumb(t *testing.T) {
+	_, cfg := setup(t)
+	m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	for _, w := range []int{5, 8, 20} {
+		if got := ansi.StringWidth(m.header(w, "by project")); got > w {
+			t.Errorf("width %d: header is %d wide", w, got)
+		}
+	}
+}

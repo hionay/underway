@@ -1247,7 +1247,7 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 	if tail != "" {
 		lines := strings.Split(strings.TrimRight(tail, "\n"), "\n")
 		lines = lines[max(0, len(lines)-paneTail):]
-		content += wrap.Render("\n"+accent.Bold(true).Render("Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
+		content += wrap.Render("\n"+strong.Render("Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
 	}
 	return content
 }
@@ -1332,11 +1332,11 @@ func (m *Model) renderMarkdown(md string, w int) string {
 	}
 	margin := uint(0) // line up with the header and pane at column 0
 	s.Document.Margin = &margin
-	acc, blue, yes := hex(m.pal.accent), hex(m.pal.blue), true
+	acc, blueHex, yes := hex(m.pal.accent), hex(m.pal.blue), true
 	for _, h := range []*gansi.StyleBlock{&s.H1, &s.H2, &s.H3, &s.H4, &s.H5, &s.H6} {
 		h.Prefix, h.Suffix, h.BackgroundColor, h.Color, h.Bold = "", "", nil, &acc, &yes
 	}
-	s.Code.Prefix, s.Code.Suffix, s.Code.BackgroundColor, s.Code.Color = "", "", nil, &blue
+	s.Code.Prefix, s.Code.Suffix, s.Code.BackgroundColor, s.Code.Color = "", "", nil, &blueHex
 	r, err := glamour.NewTermRenderer(glamour.WithStyles(s), glamour.WithWordWrap(w))
 	if err != nil {
 		return lipgloss.NewStyle().Width(w).Render(md)

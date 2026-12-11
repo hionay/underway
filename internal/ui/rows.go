@@ -451,11 +451,12 @@ func sectionLabel(items []list.Item, group string, max int) string {
 		if x := it.(item); x.group() == group {
 			n++
 			if x.byProject {
-				st, name = accent, group // a project keeps its directory's own case
+				st, name = blue, group // a project keeps its directory's own case
 			}
 		}
 	}
-	return st.Bold(true).Render(ansi.Truncate(fmt.Sprintf(" %s %d ", name, n), max, ""))
+	// accent marks only the selection; the count is secondary
+	return ansi.Truncate(st.Bold(true).Render(" "+name)+faint.Render(fmt.Sprintf(" %d ", n)), max, "")
 }
 
 // styleOf is a status's colour, faint for statuses without one.

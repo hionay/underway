@@ -328,3 +328,17 @@ func TestProjectBoxes(t *testing.T) {
 		t.Errorf("fitWidth %d cuts a row", w)
 	}
 }
+
+// The label is styled before it is truncated, so its visible width must still fit the box.
+func TestSectionLabelFits(t *testing.T) {
+	items := []list.Item{item{p: plan.Plan{Title: "One", Rel: "a-long-project-name/one.md", Project: "a-long-project-name"}, byProject: true}}
+	for _, max := range []int{0, 5, 12, 40} {
+		got := sectionLabel(items, "a-long-project-name", max)
+		if w := ansi.StringWidth(got); w > max {
+			t.Errorf("max %d: width %d, %q", max, w, ansi.Strip(got))
+		}
+	}
+	if got := ansi.Strip(sectionLabel(items, "a-long-project-name", 40)); got != " a-long-project-name 1 " {
+		t.Errorf("label %q", got)
+	}
+}

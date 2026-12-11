@@ -35,11 +35,11 @@ var (
 		yellow: lipgloss.Color("#77713f"), aqua: lipgloss.Color("#597b75"), violet: lipgloss.Color("#624c83"),
 	}
 
-	bold                                     = lipgloss.NewStyle().Bold(true)
-	faint, green, red, yellow, cyan, magenta lipgloss.Style
-	accent, keyStyle                         lipgloss.Style
-	needStyle, statusStyle                   map[string]lipgloss.Style
-	stateMark                                map[string]string
+	bold                                           = lipgloss.NewStyle().Bold(true)
+	faint, green, red, yellow, cyan, magenta, blue lipgloss.Style
+	strong, keyStyle                               lipgloss.Style
+	needStyle, statusStyle                         map[string]lipgloss.Style
+	stateMark                                      map[string]string
 )
 
 func init() { setTheme(dragon) }
@@ -47,8 +47,8 @@ func init() { setTheme(dragon) }
 // setTheme points the row styles at p. Styles are package state: there is one terminal.
 func setTheme(p palette) {
 	fg := func(c color.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
-	faint, green, red, yellow, cyan, magenta = fg(p.dim), fg(p.green), fg(p.red), fg(p.yellow), fg(p.aqua), fg(p.violet)
-	accent, keyStyle = fg(p.accent), fg(p.blue).Bold(true)
+	faint, green, red, yellow, cyan, magenta, blue = fg(p.dim), fg(p.green), fg(p.red), fg(p.yellow), fg(p.aqua), fg(p.violet), fg(p.blue)
+	strong, keyStyle = fg(p.fg).Bold(true), fg(p.blue).Bold(true)
 	needStyle = map[string]lipgloss.Style{
 		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "no log line": yellow, "close": green, "run": green,
 	}
