@@ -17,6 +17,9 @@ import (
 	"github.com/hionay/underway/skills"
 )
 
+// version is set by release builds: -ldflags "-X main.version=v1.2.3".
+var version string
+
 const usage = `usage:
   underway                      start the TUI
   underway ls [project] [-a]    list plans with their PR states; -a adds done and dropped
@@ -70,9 +73,12 @@ func mainErr(args []string) error {
 		}
 		return doctor(context.Background(), os.Stdout, r, skills.FS, dest, config.Path())
 	case "version", "-v", "--version":
-		v := "(devel)"
-		if bi, ok := debug.ReadBuildInfo(); ok {
-			v = bi.Main.Version
+		v := version
+		if v == "" {
+			v = "(devel)"
+			if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
+				v = bi.Main.Version // set by go install
+			}
 		}
 		fmt.Println("underway", v)
 		return nil
