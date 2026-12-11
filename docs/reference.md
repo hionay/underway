@@ -1,0 +1,112 @@
+# plandeck reference
+
+What the [README](../README.md) leaves out: setup details, every key, the config file, auto-run, other agents and the commands for scripts.
+
+## Setup
+
+`plandeck install-skills` copies the skills plandeck's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument. `/plan-write` uses the superpowers plugin's brainstorming and writing-plans skills when you have them.
+
+Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`. The first time you launch something for a project, plandeck asks for the project's checkout and remembers it.
+
+## The workflow in detail
+
+- Edits to plan files show up within a few seconds; open PRs are rechecked every minute.
+- `n` also takes an optional idea for `## Why`. `e` opens the plan in `$EDITOR`.
+- `g` checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists.
+- `s` sends `/steward` to the agent's pane.
+- `h`: the agent writes a Log line and stops; plandeck then starts a fresh pane that continues from it.
+- The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
+- On the 1st of the month the header says `m retro due`.
+- `/plan-implement` tells the agent to write the `ASK:` line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
+
+## Tags and PR marks
+
+Plans that need you come first, then the most recently touched. Drafts never get a tag. `agent asks` applies to ready and active plans. A plan that turns `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` sends a terminal notification.
+
+Open PRs also show `✗ci` / `…ci` and `changes` / `approved`. A PR written as `owner/repo#n` is looked up in that repo. If `gh` fails, the last known state stays and the header shows its age.
+
+## Keys
+
+| Key | What it does |
+|-----|--------------|
+| `j` `k` / wheel | move |
+| `/` | filter |
+| `enter` / click | detail view (click selects, a second click opens) |
+| `n` `e` `w` | new draft, edit, write with Claude |
+| `r` `d` `x` `u` | set ready, done, dropped, draft |
+| `g` `G` | run in a pane, in the background |
+| `a` `s` `v` `h` | focus pane, steward, review, hand over |
+| `c` | close checklist |
+| `m` | monthly retro |
+| `o` | group by project or status |
+| `p` | hide the preview (140+ columns) |
+| `A` | show done and dropped |
+| `R` | refresh |
+| `tab` | switch agent |
+| `?` | all keys |
+
+Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d` `x` `u` ask first. Shift-drag selects text (Option-drag in some macOS terminals).
+
+## Config
+
+`~/.config/plandeck/config.toml` is created on first run. `w`, `s`, `v` and `m` are prompt actions; change them or add your own:
+
+```toml
+plans_dir = "~/plans"       # PLANS_DIR wins
+auto_run = 2                # start ready plans on their own; 0 is off
+
+[[actions]]
+key = "t"
+name = "tests"
+where = "agent-pane"        # or "new-pane"
+prompt = "Run the tests for {path} and fix what fails."
+
+[projects]                  # filled in by the folder picker; fix paths here
+api = "~/src/api"
+```
+
+`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` overrides the fields it sets on the built-in one (`key = "w"` with `model = "opus"` is enough); `j k l f q / ? n e r d x u g G a R A c h p` are taken. New-pane actions accept `effort` and `model`.
+
+## Auto-run
+
+With `auto_run` set, plandeck open in Rex or tmux starts Claude in a pane for each `ready` plan whose blockers are done, that has a saved checkout and no worktree yet, while fewer than that many plan panes are open. It starts at most one plan every 3 seconds. A plan that already has a worktree ran and stopped, so it is never restarted. Each plan is tried once per session: one that started, or whose check or start failed, is skipped until plandeck restarts. The header shows `auto N/M` and each start sends a notification. Setting a plan `ready` with `r` can start it within seconds.
+
+## Other agents
+
+To run plans with `g` and new-pane actions with another agent CLI, define it and give each action a prompt for it. Auto-run always starts Claude. `tab` switches agents and the header shows any agent other than Claude; each start of the app begins on Claude.
+
+```toml
+[agents.agy]
+cmd = ["env", "AGY_PROFILE=work", "agy", "-i"]   # the prompt is added last
+
+[[actions]]
+key = "v"
+name = "review"
+where = "new-pane"
+prompt = "Review this branch against main for {path}."
+[actions.agents]
+agy = "Review this branch against main for {path}. Change nothing."
+```
+
+Under another agent, actions without a prompt for it are refused. `g` runs the plan under the selected agent: plandeck makes the worktree (`worktree-<slug>`, from the remote default branch) and passes the plan-implement instructions as the prompt. `G` is claude-only, `h` restarts with the agent the pane runs, and `s` needs a prompt for that agent. `effort` goes to every agent, `model` only to Claude.
+
+## Commands
+
+```sh
+plandeck ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
+plandeck new <slug> [title...]   # create a draft, print its path
+plandeck install-skills [-f]     # install or update the skills
+plandeck doctor                  # check git, gh, claude, Rex or tmux, the skills and the config; exits 1 on a failure
+plandeck version                 # print the version
+```
+
+The TUI also checks for missing skills at startup and shows `skills missing: plandeck install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
+
+`new` takes the project from the checkout's folder name and `repo` from `origin`, so it works from any worktree. Outside a git repo it uses the current folder's name and leaves `repo` empty.
+
+## Good to know
+
+- `git branch -d` refuses a squash-merged branch. In the close checklist, `s` skips that step.
+- Removing a worktree deletes its ignored files too, such as `.env`.
+- A handover closes the pane on the plan's next Log change, so don't edit that plan by hand meanwhile.
+- If `~/plans` is a git repo, closing commits that plan file. Commit other edits yourself.
