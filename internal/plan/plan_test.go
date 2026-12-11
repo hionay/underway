@@ -12,7 +12,7 @@ import (
 const root = "../../testdata/plans"
 
 func TestLoad(t *testing.T) {
-	cases := map[string]string{ // rel -> status, as `plans -a` prints it for the same fixtures
+	cases := map[string]string{ // rel -> status
 		"alpha/active.md":    "active",
 		"alpha/broken.md":    Invalid,
 		"alpha/nofront.md":   "draft",

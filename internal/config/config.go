@@ -59,7 +59,7 @@ var Defaults = []Action{
 }
 
 // reserved are list and app keys an action may not take.
-const reserved = "jklfq/?nerdxugGaRAchp"
+const reserved = "jklfoq/?nerdxugGaRAchp"
 
 type Config struct {
 	PlansDir string            `toml:"plans_dir"`

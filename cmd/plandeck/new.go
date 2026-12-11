@@ -15,7 +15,7 @@ import (
 	"github.com/hionay/plandeck/internal/run"
 )
 
-// newPlan mirrors `plan <slug> <title...>`: the project is the main checkout's
+// newPlan runs `plandeck new <slug> [title]`: the project is the main checkout's
 // directory name, repo comes from origin, and the path is printed. Outside a
 // repo the project is the current directory's name and repo is left empty, so
 // a later `git init` there keeps the same project.

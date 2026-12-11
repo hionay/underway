@@ -12,7 +12,7 @@ import (
 	"github.com/hionay/plandeck/internal/run"
 )
 
-// ls prints the same lines as the `plans` shell function: plandeck ls [project] [-a].
+// ls prints one line per plan with its PR states: plandeck ls [project] [-a].
 func ls(ctx context.Context, w io.Writer, r run.Runner, root string, args []string) error {
 	project, all := "*", false
 	for _, a := range args {

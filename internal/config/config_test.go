@@ -88,6 +88,10 @@ prompt = "run the tests"
 	if _, err := Load(path); err == nil {
 		t.Error("bad where accepted")
 	}
+	os.WriteFile(path, []byte("[[actions]]\nkey = \"o\"\nprompt = \"x\"\nwhere = \"new-pane\"\n"), 0o644)
+	if _, err := Load(path); err == nil {
+		t.Error("action on the group-by key accepted")
+	}
 }
 
 func TestAgents(t *testing.T) {

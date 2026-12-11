@@ -14,8 +14,8 @@ import (
 
 	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/gitx"
-	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/panes"
+	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 	"github.com/hionay/plandeck/skills"
 )
@@ -149,7 +149,7 @@ func implementPrompt(path string) string {
 	return strings.ReplaceAll(strings.TrimSpace(body), "$ARGUMENTS", path)
 }
 
-// Run builds the run or continue start under ag, mirroring pgo for claude: continue when the worktree exists.
+// Run builds the run or continue start under ag: continue when the worktree exists.
 // Other agents have no -w and no skill: the caller ran AddWorktree and they get the skill text as the prompt.
 func Run(p plan.Plan, checkout string, ag config.Agent, bg bool, extra []string) Target {
 	wt := Worktree(checkout, p.Slug)
