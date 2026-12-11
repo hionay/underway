@@ -29,8 +29,8 @@ import (
 	"github.com/hionay/plandeck/internal/ghpr"
 	"github.com/hionay/plandeck/internal/gitx"
 	"github.com/hionay/plandeck/internal/launch"
-	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/panes"
+	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 )
 
@@ -584,7 +584,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// refill, not replace: the list items share this map
 			clear(m.panes)
 			maps.Copy(m.panes, msg.panes)
-			cmd := m.setRows(false)                                                   // rows read the shared maps; this only reorders
+			cmd := m.setRows(false)                                                             // rows read the shared maps; this only reorders
 			if id, _, ok := launch.PaneOf(m.panes, m.cur); ok && m.detail != nil && !m.tailOn { // pane started after the detail opened
 				m.tailOn = true
 				return m, tea.Batch(cmd, m.capture(m.tailG, id, 0))

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/panes"
+	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 )
 

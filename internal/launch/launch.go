@@ -14,8 +14,8 @@ import (
 
 	"github.com/hionay/plandeck/internal/config"
 	"github.com/hionay/plandeck/internal/gitx"
-	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/panes"
+	"github.com/hionay/plandeck/internal/plan"
 	"github.com/hionay/plandeck/internal/run"
 	"github.com/hionay/plandeck/skills"
 )
