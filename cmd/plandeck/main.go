@@ -18,12 +18,12 @@ import (
 )
 
 const usage = `usage:
-  plandeck                    start the TUI
-  plandeck ls [project] [-a]  list plans (same output as plans)
-  plandeck new <slug> [title] create a draft plan, print its path (same as plan)
-  plandeck install-skills [-f] install the Claude skills plandeck's actions call
-  plandeck doctor             check git, gh, claude, rex, the skills and the config
-  plandeck version            print the version
+  plandeck                      start the TUI
+  plandeck ls [project] [-a]    list plans with their PR states; -a adds done and dropped
+  plandeck new <slug> [title]   create a draft plan and print its path
+  plandeck install-skills [-f]  install the Claude skills plandeck's actions call
+  plandeck doctor               check git, gh, claude, Rex or tmux, the skills and the config
+  plandeck version              print the version
 `
 
 func main() {
