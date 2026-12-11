@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +69,19 @@ prompt = "run the tests"
 	}
 	if c, err = Load(path); err != nil || c.Projects["x"] != "/x" {
 		t.Errorf("appended [projects]: %v %v", c, err)
+	}
+
+	os.WriteFile(path, []byte("[[actions]]\nkey = \"w\"\nmodel = \"opus\"\n"), 0o644)
+	if c, err = Load(path); err != nil || !reflect.DeepEqual(c.Actions[0], Action{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {path}", Effort: "high", Model: "opus"}) {
+		t.Errorf("partial override: %+v %v", c.Actions[0], err)
+	}
+	os.WriteFile(path, []byte("[[actions]]\nkey = \"s\"\nwhere = \"new-pane\"\n"), 0o644)
+	if c, err = Load(path); err != nil || c.Actions[1].Where != NewPane || c.Actions[1].Prompt != "/steward" {
+		t.Errorf("where override: %+v %v", c.Actions[1], err)
+	}
+	os.WriteFile(path, []byte("[[actions]]\nkey = \"t\"\nwhere = \"new-pane\"\n"), 0o644)
+	if _, err := Load(path); err == nil {
+		t.Error("custom action without prompt accepted")
 	}
 
 	os.WriteFile(path, []byte("[[actions]]\nkey = \"q\"\nprompt = \"x\"\nwhere = \"elsewhere\"\n"), 0o644)
