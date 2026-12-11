@@ -451,7 +451,7 @@ func sectionLabel(items []list.Item, group string, max int) string {
 		if x := it.(item); x.group() == group {
 			n++
 			if x.byProject {
-				st, name = strong, group // a project keeps its directory's own case
+				st, name = blue, group // a project keeps its directory's own case
 			}
 		}
 	}
