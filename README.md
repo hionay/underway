@@ -1,24 +1,24 @@
-# plandeck
+# underway
 
-**One screen for every plan you're working on, and one key press for every step of it.**
+**Every plan you have underway on one screen, and one key press for every step of it.**
 
-plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows every plan with live PR states and starts the agent for you in a Rex or tmux pane, with the right prompt in the right directory.
+underway is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. underway shows every plan with live PR states and starts the agent for you in a Rex or tmux pane, with the right prompt in the right directory.
 
-![plandeck: the plan list, then a plan's detail view with its agent's pane](docs/demo.gif)
+![underway: the plan list, then a plan's detail view with its agent's pane](docs/demo.gif)
 
 ## Install
 
 ```sh
-go install github.com/hionay/plandeck/cmd/plandeck@latest
-plandeck install-skills
-plandeck
+go install github.com/hionay/underway/cmd/underway@latest
+underway install-skills
+underway
 ```
 
-You need macOS, `claude`, `git`, `gh` logged in, and Rex or tmux 3.0+ for panes. Keep it running in a pinned Rex tab or tmux window. `plandeck doctor` checks your setup.
+You need macOS, `claude`, `git`, `gh` logged in, and Rex or tmux 3.0+ for panes. Keep it running in a pinned Rex tab or tmux window. `underway doctor` checks your setup.
 
 ## Plans
 
-A plan is `~/plans/<project>/<slug>.md`. plandeck reads the front matter; the body is ordinary markdown. The files and GitHub are the only state.
+A plan is `~/plans/<project>/<slug>.md`. underway reads the front matter; the body is ordinary markdown. The files and GitHub are the only state.
 
 ```markdown
 ---

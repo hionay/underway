@@ -1,4 +1,4 @@
-// Command plandeck is a TUI for the plans-and-agents workflow.
+// Command underway is a TUI for the plans-and-agents workflow.
 package main
 
 import (
@@ -10,25 +10,25 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
-	"github.com/hionay/plandeck/internal/ui"
-	"github.com/hionay/plandeck/skills"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
+	"github.com/hionay/underway/internal/ui"
+	"github.com/hionay/underway/skills"
 )
 
 const usage = `usage:
-  plandeck                      start the TUI
-  plandeck ls [project] [-a]    list plans with their PR states; -a adds done and dropped
-  plandeck new <slug> [title]   create a draft plan and print its path
-  plandeck install-skills [-f]  install the Claude skills plandeck's actions call
-  plandeck doctor               check git, gh, claude, Rex or tmux, the skills and the config
-  plandeck version              print the version
+  underway                      start the TUI
+  underway ls [project] [-a]    list plans with their PR states; -a adds done and dropped
+  underway new <slug> [title]   create a draft plan and print its path
+  underway install-skills [-f]  install the Claude skills underway's actions call
+  underway doctor               check git, gh, claude, Rex or tmux, the skills and the config
+  underway version              print the version
 `
 
 func main() {
 	if err := mainErr(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "plandeck:", err)
+		fmt.Fprintln(os.Stderr, "underway:", err)
 		os.Exit(1)
 	}
 }
@@ -74,7 +74,7 @@ func mainErr(args []string) error {
 		if bi, ok := debug.ReadBuildInfo(); ok {
 			v = bi.Main.Version
 		}
-		fmt.Println("plandeck", v)
+		fmt.Println("underway", v)
 		return nil
 	case "-h", "--help", "help":
 		fmt.Print(usage)

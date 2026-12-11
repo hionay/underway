@@ -1,4 +1,4 @@
-// Package config reads ~/.config/plandeck/config.toml: plans dir, project checkouts and prompt actions.
+// Package config reads ~/.config/underway/config.toml: plans dir, project checkouts and prompt actions.
 package config
 
 import (
@@ -13,7 +13,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/underway/internal/plan"
 )
 
 // Action is a prompt action: a key that starts Claude with a prompt.
@@ -70,11 +70,11 @@ type Config struct {
 	path     string
 }
 
-const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
+const initial = `# underway config. PLANS_DIR, when set, wins over plans_dir.
 # plans_dir = "~/plans"
 
 # Start ready plans whose blockers are done and that have no worktree yet, in panes,
-# while plandeck is open in Rex or tmux, up to this many plan panes. 0 is off.
+# while underway is open in Rex or tmux, up to this many plan panes. 0 is off.
 # auto_run = 2
 
 # Project name = main checkout. The app fills this in the first time you launch for a project.
@@ -101,14 +101,14 @@ const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
 # agy = "Review this branch against main for {path}. Change nothing."
 `
 
-// Path is $XDG_CONFIG_HOME/plandeck/config.toml, else ~/.config/plandeck/config.toml.
+// Path is $XDG_CONFIG_HOME/underway/config.toml, else ~/.config/underway/config.toml.
 func Path() string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
 		home, _ := os.UserHomeDir()
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "plandeck", "config.toml")
+	return filepath.Join(dir, "underway", "config.toml")
 }
 
 // Load reads path, writing the initial file first if it does not exist.
@@ -153,7 +153,7 @@ func Load(path string) (*Config, error) {
 next:
 	for _, a := range c.Actions {
 		if a.Key != "" && strings.Contains(reserved, a.Key) {
-			return nil, fmt.Errorf("%s: action %q: key %q is taken by plandeck", path, a.Name, a.Key)
+			return nil, fmt.Errorf("%s: action %q: key %q is taken by underway", path, a.Name, a.Key)
 		}
 		// shortcut: an empty field keeps the built-in's value, so a field cannot be cleared; add an explicit "none" if that is ever needed.
 		for _, d := range Defaults {

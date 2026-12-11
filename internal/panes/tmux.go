@@ -5,13 +5,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 type tmuxPanes struct{}
 
 // The label lives in a pane user option: claude rewrites the pane title with escape sequences.
-const labelOpt = "@plandeck_label"
+const labelOpt = "@underway_label"
 
 func (tmuxPanes) blocks(ctx context.Context, r run.Runner) (map[string]string, error) {
 	out, err := r.Output(ctx, "tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{"+labelOpt+"}")
@@ -27,7 +27,7 @@ func (tmuxPanes) blocks(ctx context.Context, r run.Runner) (map[string]string, e
 	return m, nil
 }
 
-// split splits plandeck's own pane (not the session's active one) and focuses the new pane, like Rex.
+// split splits underway's own pane (not the session's active one) and focuses the new pane, like Rex.
 func (tmuxPanes) split(ctx context.Context, r run.Runner, cwd, label string, argv []string) error {
 	args := append([]string{"split-window", "-h", "-t", os.Getenv("TMUX_PANE"), "-P", "-F", "#{pane_id}", "-c", cwd, "--", "sh", "-c", holdOnFail, "sh"}, argv...)
 	out, err := r.Output(ctx, "tmux", args...)
@@ -48,10 +48,10 @@ func (tmuxPanes) focus(ctx context.Context, r run.Runner, id string) error {
 
 // send pastes in bracketed mode so the Enter after it can't be swallowed into the paste.
 func (tmuxPanes) send(ctx context.Context, r run.Runner, id, text string) error {
-	if _, err := r.Output(ctx, "tmux", "set-buffer", "-b", "plandeck", "--", text); err != nil {
+	if _, err := r.Output(ctx, "tmux", "set-buffer", "-b", "underway", "--", text); err != nil {
 		return err
 	}
-	if _, err := r.Output(ctx, "tmux", "paste-buffer", "-p", "-d", "-b", "plandeck", "-t", id); err != nil {
+	if _, err := r.Output(ctx, "tmux", "paste-buffer", "-p", "-d", "-b", "underway", "-t", id); err != nil {
 		return err
 	}
 	_, err := r.Output(ctx, "tmux", "send-keys", "-t", id, "Enter")

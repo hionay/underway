@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 func TestFetch(t *testing.T) {

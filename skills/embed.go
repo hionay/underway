@@ -1,4 +1,4 @@
-// Package skills holds the Claude Code skills plandeck's actions call.
+// Package skills holds the Claude Code skills underway's actions call.
 package skills
 
 import (
@@ -28,7 +28,7 @@ func Dir() (string, error) {
 	return filepath.Join(home, ".claude", "skills"), nil
 }
 
-// State is how an installed skill compares to plandeck's copy.
+// State is how an installed skill compares to underway's copy.
 type State int
 
 const (
@@ -40,7 +40,7 @@ const (
 // Skill is one embedded skill and the state of its installed copy.
 type Skill struct {
 	Path  string // the installed SKILL.md
-	Data  []byte // plandeck's copy
+	Data  []byte // underway's copy
 	State State
 	Err   error // reading the installed file failed for a reason other than it being absent
 }

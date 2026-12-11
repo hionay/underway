@@ -9,7 +9,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/underway/internal/plan"
 )
 
 // hex is c as #rrggbb, the form Glamour's style config takes.

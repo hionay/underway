@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
 )
 
 const path = "/plans/proj/s.md"

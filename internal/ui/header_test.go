@@ -10,9 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/hionay/plandeck/internal/ghpr"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
 )
 
 // TestKeepStateOnFailure: a failed fetch keeps a known state and marks it kept; a good answer
@@ -133,7 +133,7 @@ func TestHeaderStaleSkills(t *testing.T) {
 		t.Error("hint shown without stale skills")
 	}
 	m.StaleSkills = true
-	if got := ansi.Strip(m.header(120, "")); !strings.Contains(got, "skills missing: plandeck install-skills") {
+	if got := ansi.Strip(m.header(120, "")); !strings.Contains(got, "skills missing: underway install-skills") {
 		t.Errorf("header: %q", got)
 	}
 }

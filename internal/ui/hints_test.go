@@ -5,8 +5,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/plan"
 )
 
 func TestHints(t *testing.T) {

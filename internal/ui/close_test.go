@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/hionay/plandeck/internal/launch"
-	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/underway/internal/launch"
+	"github.com/hionay/underway/internal/plan"
 )
 
 // TestCloseRetrySkip: after a failed step, enter does nothing, c retries it and s skips it.

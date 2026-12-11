@@ -10,7 +10,7 @@ import (
 )
 
 func TestLoadCreatesAndSaves(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "plandeck", "config.toml")
+	path := filepath.Join(t.TempDir(), "underway", "config.toml")
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -21,18 +21,18 @@ func TestLoadCreatesAndSaves(t *testing.T) {
 	if got := c.AgentNames(); !slices.Equal(got, []string{"claude"}) {
 		t.Errorf("agents %q", got)
 	}
-	if err := c.SaveProject("plandeck", "/src/plan deck"); err != nil {
+	if err := c.SaveProject("underway", "/src/plan deck"); err != nil {
 		t.Fatal(err)
 	}
 	c, err = Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Projects["plandeck"] != "/src/plan deck" {
+	if c.Projects["underway"] != "/src/plan deck" {
 		t.Errorf("projects: %v", c.Projects)
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.Contains(string(b), "# plandeck config.") {
+	if !strings.Contains(string(b), "# underway config.") {
 		t.Error("comments lost on save")
 	}
 }

@@ -1,6 +1,6 @@
 ---
 name: plan-retro
-description: Monthly retro over finished plans from plandeck, proposing rule, skill and memory edits.
+description: Monthly retro over finished plans from underway, proposing rule, skill and memory edits.
 disable-model-invocation: true
 argument-hint: <plans folder>
 ---

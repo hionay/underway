@@ -5,8 +5,8 @@ import (
 
 	"charm.land/bubbles/v2/key"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/plan"
 )
 
 // hints are the keys that fit p's status, for the short help and the detail view.

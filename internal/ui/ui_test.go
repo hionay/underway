@@ -19,10 +19,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/ghpr"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
 )
 
 const openPR = `{"state":"OPEN","statusCheckRollup":[],"reviewDecision":""}`
@@ -473,7 +473,7 @@ func TestDetailFrame(t *testing.T) {
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = press(tm.(Model), "enter")
 	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
-	if !strings.Contains(lines[0], "plandeck › alpha/active") {
+	if !strings.Contains(lines[0], "underway › alpha/active") {
 		t.Errorf("header %q", lines[0])
 	}
 	for i, l := range lines {
@@ -707,7 +707,7 @@ func TestNotify(t *testing.T) {
 			return false
 		}
 		raw, ok := cmd().(tea.RawMsg)
-		if !ok || !strings.Contains(raw.Msg.(string), "plandeck: alpha/a: ") {
+		if !ok || !strings.Contains(raw.Msg.(string), "underway: alpha/a: ") {
 			t.Fatalf("unexpected message %#v", cmd())
 		}
 		return true
@@ -1059,7 +1059,7 @@ func TestGroupByProject(t *testing.T) {
 	m := loaded(t, cfg, "alpha/active.md")
 	m, _ = press(m, "o")
 	v := ansi.Strip(m.View().Content)
-	if !strings.Contains(v, "plandeck › by project") || !strings.Contains(v, "╭─ alpha ") || strings.Contains(v, "╭─ ACTIVE ") {
+	if !strings.Contains(v, "underway › by project") || !strings.Contains(v, "╭─ alpha ") || strings.Contains(v, "╭─ ACTIVE ") {
 		t.Errorf("by project:\n%s", v)
 	}
 	if it, _ := m.list.SelectedItem().(item); it.p.Rel != "alpha/active.md" {
