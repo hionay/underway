@@ -232,7 +232,7 @@ func TestListFlow(t *testing.T) {
 	tm.Type("c")
 	wait("not every PR is MERGED")
 	tm.Type("x")
-	wait("to dropped? y/n")
+	wait("to dropped? y/N")
 	tm.Type("y")
 	wait("set to dropped")
 	tm.Type("q")

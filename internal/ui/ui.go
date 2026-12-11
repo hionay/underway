@@ -210,7 +210,7 @@ type Model struct {
 	retro     bool                   // the monthly retro is due: it is the 1st
 	help      *viewport.Model        // non-nil while the help screen is open
 	footer    string                 // under the list, wrapped to its width: confirm prompt, result or error
-	confirm   string                 // status awaiting y/n for cur, "" when not confirming
+	confirm   string                 // status awaiting y/N for cur, "" when not confirming
 	quitArmed bool                   // q was pressed once while a handover waits; the next q quits
 	form      *huh.Form              // non-nil while a form is open
 	title     string                 // the open form's heading
@@ -866,7 +866,7 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 			return nil, true
 		}
 		m.confirm, m.cur = st, p
-		m.footer = fmt.Sprintf("set %s from %s to %s? y/n", p.Rel, p.Status, st)
+		m.footer = fmt.Sprintf("set %s from %s to %s? y/N", p.Rel, p.Status, st)
 		return nil, true
 	}
 	if a, ok := m.action(msg.String()); ok {
