@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -49,7 +50,7 @@ const (
 	AgentPane = "agent-pane"
 )
 
-// Defaults are the built-in actions; a config entry with the same key replaces one.
+// Defaults are the built-in actions; a config entry with the same key overrides the fields it sets.
 var Defaults = []Action{
 	{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {path}", Effort: "high"},
 	{Key: "s", Name: "steward", Where: AgentPane, Prompt: "/steward"}, // must run in the session that opened the PR
@@ -79,7 +80,8 @@ const initial = `# plandeck config. PLANS_DIR, when set, wins over plans_dir.
 # Project name = main checkout. The app fills this in the first time you launch for a project.
 [projects]
 
-# Prompt actions. An entry with a built-in key (w s v m) replaces it.
+# Prompt actions. An entry with a built-in key (w s v m) overrides the fields it sets,
+# so key = "w" with model = "opus" is enough.
 # where = "new-pane" starts claude in the plan's worktree, else its checkout;
 # where = "agent-pane" sends the prompt into the plan's running pane.
 # {slug}, {path} and {plans} (the plans folder) in prompt are replaced.
@@ -152,6 +154,16 @@ next:
 	for _, a := range c.Actions {
 		if a.Key != "" && strings.Contains(reserved, a.Key) {
 			return nil, fmt.Errorf("%s: action %q: key %q is taken by plandeck", path, a.Name, a.Key)
+		}
+		// shortcut: an empty field keeps the built-in's value, so a field cannot be cleared; add an explicit "none" if that is ever needed.
+		for _, d := range Defaults {
+			if d.Key == a.Key {
+				a.Name, a.Where, a.Prompt = cmp.Or(a.Name, d.Name), cmp.Or(a.Where, d.Where), cmp.Or(a.Prompt, d.Prompt)
+				a.Effort, a.Model = cmp.Or(a.Effort, d.Effort), cmp.Or(a.Model, d.Model)
+				if a.Agents == nil {
+					a.Agents = d.Agents
+				}
+			}
 		}
 		if len([]rune(a.Key)) != 1 || a.Prompt == "" || (a.Where != NewPane && a.Where != AgentPane) {
 			return nil, fmt.Errorf("%s: action %q needs a one-character key, a prompt, and where = %q or %q", path, a.Name, NewPane, AgentPane)
