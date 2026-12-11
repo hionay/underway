@@ -5,10 +5,7 @@ on:
   pull_request:
 jobs:
   test:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest # pure Go; macOS runners queue for a long time and often never start
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
