@@ -21,14 +21,14 @@ func TestLoadCreatesAndSaves(t *testing.T) {
 	if got := c.AgentNames(); !slices.Equal(got, []string{"claude"}) {
 		t.Errorf("agents %q", got)
 	}
-	if err := c.SaveProject("underway", "/src/plan deck"); err != nil {
+	if err := c.SaveProject("underway", "/src/underway"); err != nil {
 		t.Fatal(err)
 	}
 	c, err = Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Projects["underway"] != "/src/plan deck" {
+	if c.Projects["underway"] != "/src/underway" {
 		t.Errorf("projects: %v", c.Projects)
 	}
 	b, _ := os.ReadFile(path)
