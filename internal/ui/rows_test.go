@@ -282,6 +282,35 @@ func TestScroll(t *testing.T) {
 	}
 }
 
+// TestSelectionMarkAndMore: the selected title carries a › without colour, and a row cut off at the
+// bottom down to its top line becomes "↓ n more" instead of a bare box top or blank line.
+func TestSelectionMarkAndMore(t *testing.T) {
+	mk := func(title, status string) list.Item {
+		return item{p: plan.Plan{Title: title, Rel: "p/" + title + ".md", Status: status}}
+	}
+	items := []list.Item{mk("a", "active"), mk("b", "draft"), mk("c", "draft"), mk("d", "done")}
+	l := list.New(items, listDelegate(), 40, 30)
+	l.Select(1)
+	rs := dragon.itemStyles(true)
+	lines := strings.Split(ansi.Strip(listBody(l, rs, 0, 40, 30)), "\n")
+	if lines[1] != "│   a"+strings.Repeat(" ", 34)+"│" || !strings.HasPrefix(lines[5], "│ › b ") || strings.Count(strings.Join(lines, "\n"), "›") != 1 {
+		t.Errorf("mark:\n%s", strings.Join(lines, "\n"))
+	}
+	// spans: a 0-4, b 4-7, c 7-11, d 11-15. Line 7 is c's blank top, line 11 is d's box top.
+	for _, c := range []struct {
+		h    int
+		want string
+	}{{8, "│   ↓ 2 more "}, {12, "    ↓ 1 more"}} {
+		got := strings.Split(ansi.Strip(listBody(l, rs, 0, 40, c.h)), "\n")
+		if last := got[len(got)-1]; len(got) != c.h || !strings.HasPrefix(last, c.want) {
+			t.Errorf("h %d: last line %q, want %q", c.h, last, c.want)
+		}
+	}
+	if got := ansi.Strip(listBody(l, rs, 0, 40, 15)); strings.Contains(got, "more") {
+		t.Errorf("all rows fit, still says more:\n%s", got)
+	}
+}
+
 func TestPRMarksNoRepo(t *testing.T) {
 	for prs, want := range map[string]string{"o/a#1 o/b#2": "a#1 …  b#2 …", "o/a#1 x/b#2": "o/a#1 …  x/b#2 …"} {
 		if got := ansi.Strip(prMarks(plan.Plan{PRs: strings.Fields(prs)}, strings.Fields(prs), nil)); got != want {
@@ -319,7 +348,7 @@ func TestProjectBoxes(t *testing.T) {
 	}
 	l := list.New(items, listDelegate(), 80, 30)
 	body := ansi.Strip(listBody(l, dragon.itemStyles(true), 0, 80, 30))
-	for _, want := range []string{"╭─ web 2 ", "╭─ api 1 ", "│   one    active ", "│   two    draft  ", "│   three  ready  "} {
+	for _, want := range []string{"╭─ web 2 ", "╭─ api 1 ", "│     one    active ", "│     two    draft  ", "│     three  ready  "} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in\n%s", want, body)
 		}

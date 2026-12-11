@@ -411,8 +411,9 @@ func press(m Model, k string) (Model, tea.Cmd) {
 // fits a narrow terminal and re-renders when the terminal reports a light background.
 func TestDetailMarkdown(t *testing.T) {
 	root, cfg := setup(t)
+	const quote = "zebra yak walrus vole urchin tapir shrew raven quail puffin otter newt"
 	body := "---\nstatus: active\nrepo: o/r\nprs: [1, 2]\nblocked_by: [other]\n---\n# Alpha one\n\n" +
-		"## Why\n\nSome **bold** words. Use `code` here.\n\n## Decisions\n\n```sh\necho hi\ngh pr create --title \"a long one\" --body-file /some/long/path/to/body.md\n```\n\n## Log\n- 2026-01-01 a\n"
+		"## Why\n\nSome **bold** words. Use `code` here.\n\n> " + quote + "\n\n## Decisions\n\n```sh\necho hi\ngh pr create --title \"a long one\" --body-file /some/long/path/to/body.md\n```\n\n## Log\n- 2026-01-01 a\n"
 	if err := os.WriteFile(filepath.Join(root, "alpha", "active.md"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -445,6 +446,10 @@ func TestDetailMarkdown(t *testing.T) {
 	for line := range strings.SplitSeq(m.detail.GetContent(), "\n") {
 		if w := ansi.StringWidth(line); w > 30 {
 			t.Errorf("line %d wide: %q", w, ansi.Strip(line))
+		}
+		// every wrapped line of a quote keeps its bar
+		if l := ansi.Strip(line); slices.ContainsFunc(strings.Fields(quote), func(w string) bool { return strings.Contains(l, w) }) && !strings.HasPrefix(l, "▏") {
+			t.Errorf("quote line without its bar: %q", l)
 		}
 	}
 
@@ -484,6 +489,21 @@ func TestDetailFrame(t *testing.T) {
 		if w := lipgloss.Width(l); w > 40 {
 			t.Errorf("line is %d wide: %q", w, ansi.Strip(l))
 		}
+	}
+}
+
+// TestPreviewMore: a preview taller than its box ends on "↓ n more lines"; one that fits does not.
+func TestPreviewMore(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	tm, _ := m.Update(tea.WindowSizeMsg{Width: 160, Height: 10})
+	v := ansi.Strip(tm.View().Content)
+	if !strings.Contains(v, "↓ ") || !strings.Contains(v, " more lines") {
+		t.Errorf("short terminal, no more line:\n%s", v)
+	}
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 60})
+	if v := ansi.Strip(tm.View().Content); strings.Contains(v, "more lines") {
+		t.Errorf("tall terminal says more:\n%s", v)
 	}
 }
 
