@@ -16,3 +16,19 @@ changelog:
   use: github
   filters:
     exclude: ["^Merge "]
+homebrew_casks:
+  - name: underway
+    repository:
+      owner: hionay
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/hionay/underway
+    description: Every plan you have underway on one screen
+    license: MIT
+    hooks:
+      post:
+        # release binaries are unsigned; let macOS run them
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/underway"]
+          end
