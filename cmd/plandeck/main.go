@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -22,6 +23,7 @@ const usage = `usage:
   plandeck new <slug> [title] create a draft plan, print its path (same as plan)
   plandeck install-skills [-f] install the Claude skills plandeck's actions call
   plandeck doctor             check git, gh, claude, rex, the skills and the config
+  plandeck version            print the version
 `
 
 func main() {
@@ -67,6 +69,13 @@ func mainErr(args []string) error {
 			return err
 		}
 		return doctor(context.Background(), os.Stdout, r, skills.FS, dest, config.Path())
+	case "version", "-v", "--version":
+		v := "(devel)"
+		if bi, ok := debug.ReadBuildInfo(); ok {
+			v = bi.Main.Version
+		}
+		fmt.Println("plandeck", v)
+		return nil
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return nil
