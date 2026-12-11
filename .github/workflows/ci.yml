@@ -5,7 +5,10 @@ on:
   pull_request:
 jobs:
   test:
-    runs-on: ubuntu-latest # pure Go; macOS runners queue and cost 10x on private repos
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
