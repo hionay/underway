@@ -11,9 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/hionay/plandeck/internal/ghpr"
-	"github.com/hionay/plandeck/internal/launch"
-	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/launch"
+	"github.com/hionay/underway/internal/plan"
 )
 
 // need says why p needs you, or "". status holds every loaded plan's status by project/slug.

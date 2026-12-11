@@ -1,4 +1,4 @@
-// Package gitx holds the git commands plandeck runs.
+// Package gitx holds the git commands underway runs.
 package gitx
 
 import (
@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 // Origin returns dir's origin as owner/name, "" if it has none or is not on GitHub.

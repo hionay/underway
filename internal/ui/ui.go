@@ -25,13 +25,13 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/ghpr"
-	"github.com/hionay/plandeck/internal/gitx"
-	"github.com/hionay/plandeck/internal/launch"
-	"github.com/hionay/plandeck/internal/panes"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/gitx"
+	"github.com/hionay/underway/internal/launch"
+	"github.com/hionay/underway/internal/panes"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
 )
 
 // pending is shown for a PR whose state has not arrived yet.
@@ -216,7 +216,7 @@ type Model struct {
 	title     string                 // the open form's heading
 	submit    func(m *Model) tea.Cmd
 
-	StaleSkills bool // set by main at startup: a skill plandeck's actions call is not installed
+	StaleSkills bool // set by main at startup: a skill underway's actions call is not installed
 
 	agent string // agent for new-pane actions, switched with tab; never saved
 
@@ -226,7 +226,7 @@ type Model struct {
 
 func New(cfg *config.Config, r run.Runner) Model {
 	l := list.New(nil, listDelegate(), 0, 0)
-	// plandeck draws the header, rows and footer itself; the list model keeps items, selection, filter and keys.
+	// underway draws the header, rows and footer itself; the list model keeps items, selection, filter and keys.
 	l.SetShowTitle(false)
 	l.SetShowStatusBar(false)
 	l.SetShowPagination(false)
@@ -396,7 +396,7 @@ func (m *Model) notify() tea.Cmd {
 		}
 		tag := need(p, m.states, m.status, m.ended)
 		if old, seen := m.tags[p.Rel]; seen && tag != old && alertTags[tag] {
-			cmds = append(cmds, tea.Raw(ansi.Notify("plandeck: "+p.Project+"/"+p.Slug+": "+tag)))
+			cmds = append(cmds, tea.Raw(ansi.Notify("underway: "+p.Project+"/"+p.Slug+": "+tag)))
 		}
 		m.tags[p.Rel] = tag
 	}
@@ -558,7 +558,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.footer = "auto-started " + label
 		m.gen++
-		return m, tea.Batch(m.load(), tea.Raw(ansi.Notify("plandeck: "+label+": auto-started")))
+		return m, tea.Batch(m.load(), tea.Raw(ansi.Notify("underway: "+label+": auto-started")))
 
 	case prTickMsg:
 		return m, tea.Batch(prTicker(), m.refetch(false))

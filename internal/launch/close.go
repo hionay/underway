@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/panes"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/panes"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
 )
 
 // Step is one close-ritual step: Cmd is shown before Run runs it.

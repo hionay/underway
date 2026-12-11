@@ -10,8 +10,8 @@ Set TypingSpeed 80ms
 
 Hide
 Type `export PATH="$PWD/docs/demo/bin:$PATH" PLANS_DIR="$PWD/docs/demo/plans" XDG_CONFIG_HOME="$(mktemp -d)" REX_BLOCK=demo` Enter
-Type `mkdir -p "$XDG_CONFIG_HOME/plandeck" && printf 'auto_run = 2\n[agents.agy]\ncmd = ["agy"]\n' > "$XDG_CONFIG_HOME/plandeck/config.toml"` Enter
-Type `go build -o "$XDG_CONFIG_HOME/pd" ./cmd/plandeck && clear && "$XDG_CONFIG_HOME/pd"` Enter
+Type `mkdir -p "$XDG_CONFIG_HOME/underway" && printf 'auto_run = 2\n[agents.agy]\ncmd = ["agy"]\n' > "$XDG_CONFIG_HOME/underway/config.toml"` Enter
+Type `go build -o "$XDG_CONFIG_HOME/pd" ./cmd/underway && clear && "$XDG_CONFIG_HOME/pd"` Enter
 Sleep 4s
 Up 6
 Sleep 300ms

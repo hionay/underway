@@ -1,12 +1,12 @@
-# plandeck reference
+# underway reference
 
 What the [README](../README.md) leaves out: setup details, every key, the config file, auto-run, other agents and the commands for scripts.
 
 ## Setup
 
-`plandeck install-skills` copies the skills plandeck's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument. `/plan-write` uses the superpowers plugin's brainstorming and writing-plans skills when you have them.
+`underway install-skills` copies the skills underway's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument. `/plan-write` uses the superpowers plugin's brainstorming and writing-plans skills when you have them.
 
-Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`. The first time you launch something for a project, plandeck asks for the project's checkout and remembers it.
+Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`. The first time you launch something for a project, underway asks for the project's checkout and remembers it.
 
 ## The workflow in detail
 
@@ -14,7 +14,7 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 - `n` also takes an optional idea for `## Why`. `e` opens the plan in `$EDITOR`.
 - `g` checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists.
 - `s` sends `/steward` to the agent's pane.
-- `h`: the agent writes a Log line and stops; plandeck then starts a fresh pane that continues from it.
+- `h`: the agent writes a Log line and stops; underway then starts a fresh pane that continues from it.
 - The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 - On the 1st of the month the header says `m retro due`.
 - `/plan-implement` tells the agent to write the `ASK:` line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
@@ -49,7 +49,7 @@ Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d
 
 ## Config
 
-`~/.config/plandeck/config.toml` is created on first run. `w`, `s`, `v` and `m` are prompt actions; change them or add your own:
+`~/.config/underway/config.toml` is created on first run. `w`, `s`, `v` and `m` are prompt actions; change them or add your own:
 
 ```toml
 plans_dir = "~/plans"       # PLANS_DIR wins
@@ -69,7 +69,7 @@ api = "~/src/api"
 
 ## Auto-run
 
-With `auto_run` set, plandeck open in Rex or tmux starts Claude in a pane for each `ready` plan whose blockers are done, that has a saved checkout and no worktree yet, while fewer than that many plan panes are open. It starts at most one plan every 3 seconds. A plan that already has a worktree ran and stopped, so it is never restarted. Each plan is tried once per session: one that started, or whose check or start failed, is skipped until plandeck restarts. The header shows `auto N/M` and each start sends a notification. Setting a plan `ready` with `r` can start it within seconds.
+With `auto_run` set, underway open in Rex or tmux starts Claude in a pane for each `ready` plan whose blockers are done, that has a saved checkout and no worktree yet, while fewer than that many plan panes are open. It starts at most one plan every 3 seconds. A plan that already has a worktree ran and stopped, so it is never restarted. Each plan is tried once per session: one that started, or whose check or start failed, is skipped until underway restarts. The header shows `auto N/M` and each start sends a notification. Setting a plan `ready` with `r` can start it within seconds.
 
 ## Other agents
 
@@ -88,19 +88,19 @@ prompt = "Review this branch against main for {path}."
 agy = "Review this branch against main for {path}. Change nothing."
 ```
 
-Under another agent, actions without a prompt for it are refused. `g` runs the plan under the selected agent: plandeck makes the worktree (`worktree-<slug>`, from the remote default branch) and passes the plan-implement instructions as the prompt. `G` is claude-only, `h` restarts with the agent the pane runs, and `s` needs a prompt for that agent. `effort` goes to every agent, `model` only to Claude.
+Under another agent, actions without a prompt for it are refused. `g` runs the plan under the selected agent: underway makes the worktree (`worktree-<slug>`, from the remote default branch) and passes the plan-implement instructions as the prompt. `G` is claude-only, `h` restarts with the agent the pane runs, and `s` needs a prompt for that agent. `effort` goes to every agent, `model` only to Claude.
 
 ## Commands
 
 ```sh
-plandeck ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
-plandeck new <slug> [title...]   # create a draft, print its path
-plandeck install-skills [-f]     # install or update the skills
-plandeck doctor                  # check git, gh, claude, Rex or tmux, the skills and the config; exits 1 on a failure
-plandeck version                 # print the version
+underway ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
+underway new <slug> [title...]   # create a draft, print its path
+underway install-skills [-f]     # install or update the skills
+underway doctor                  # check git, gh, claude, Rex or tmux, the skills and the config; exits 1 on a failure
+underway version                 # print the version
 ```
 
-The TUI also checks for missing skills at startup and shows `skills missing: plandeck install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
+The TUI also checks for missing skills at startup and shows `skills missing: underway install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
 
 `new` takes the project from the checkout's folder name and `repo` from `origin`, so it works from any worktree. Outside a git repo it uses the current folder's name and leaves `repo` empty.
 

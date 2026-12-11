@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 func env(t *testing.T, rexBlock, tmux string) {
@@ -62,7 +62,7 @@ func TestTmuxSplit(t *testing.T) {
 	}
 	want(t, r,
 		"tmux split-window -h -t %1 -P -F #{pane_id} -c /w -- sh -c "+holdOnFail+" sh claude x",
-		"tmux set-option -p -t %7 @plandeck_label proj/s")
+		"tmux set-option -p -t %7 @underway_label proj/s")
 }
 
 func TestTmuxBlocks(t *testing.T) {
@@ -75,7 +75,7 @@ func TestTmuxBlocks(t *testing.T) {
 	if w := map[string]string{"proj/s": "%7", "proj/s:review": "%9"}; !reflect.DeepEqual(got, w) {
 		t.Errorf("got %v, want %v", got, w)
 	}
-	want(t, r, "tmux list-panes -a -F #{pane_id}\t#{@plandeck_label}")
+	want(t, r, "tmux list-panes -a -F #{pane_id}\t#{@underway_label}")
 }
 
 func TestTmuxSend(t *testing.T) {
@@ -84,7 +84,7 @@ func TestTmuxSend(t *testing.T) {
 	if err := Send(context.Background(), r, "%7", "hi there"); err != nil {
 		t.Fatal(err)
 	}
-	want(t, r, "tmux set-buffer -b plandeck -- hi there", "tmux paste-buffer -p -d -b plandeck -t %7", "tmux send-keys -t %7 Enter")
+	want(t, r, "tmux set-buffer -b underway -- hi there", "tmux paste-buffer -p -d -b underway -t %7", "tmux send-keys -t %7 Enter")
 }
 
 func TestTmuxFocusCaptureClose(t *testing.T) {

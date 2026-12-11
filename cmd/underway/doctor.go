@@ -9,9 +9,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/run"
-	"github.com/hionay/plandeck/skills"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/run"
+	"github.com/hionay/underway/skills"
 )
 
 // doctor prints one line per check, "ok" or "FAIL" with the fix, and errors if any failed.
@@ -36,7 +36,7 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 	if panes != nil {
 		panes = has("tmux", "-V")
 	}
-	report("rex or tmux", panes, "install Rex or tmux 3.0+; plandeck opens agent panes in them")
+	report("rex or tmux", panes, "install Rex or tmux 3.0+; underway opens agent panes in them")
 
 	var serr error
 	var bad []string
@@ -55,10 +55,10 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 	if serr == nil && len(bad) > 0 {
 		serr = errors.New("missing or out of date: " + strings.Join(bad, ", "))
 	}
-	report("skills", serr, "plandeck install-skills (add -f to overwrite your edits)")
+	report("skills", serr, "underway install-skills (add -f to overwrite your edits)")
 
 	if _, err = os.Stat(cfgPath); errors.Is(err, fs.ErrNotExist) { // Load would create it; a check must not
-		fmt.Fprintf(w, "ok    config: none yet, plandeck writes %s on first run\n", cfgPath)
+		fmt.Fprintf(w, "ok    config: none yet, underway writes %s on first run\n", cfgPath)
 	} else {
 		_, err = config.Load(cfgPath)
 		report("config", err, "fix the TOML in "+cfgPath)

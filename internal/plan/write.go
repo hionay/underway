@@ -18,7 +18,7 @@ import (
 
 var SlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// Template is the file `plandeck new` writes: repo, title, why, date.
+// Template is the file `underway new` writes: repo, title, why, date.
 // An empty why gives the same bytes as `plan`.
 const Template = "---\nstatus: draft\nrepo: %s\nprs: []\nblocked_by: []\n---\n# %s\n\n## Why\n\n%s## Log\n- %s Captured.\n"
 
@@ -199,7 +199,7 @@ func rewrite(path string, fn func(string) (string, error)) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".plandeck-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".underway-*")
 	if err != nil {
 		return err
 	}

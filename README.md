@@ -1,24 +1,24 @@
-# plandeck
+# underway
 
-**One screen for every plan you're working on, and one key press for every step of it.**
+**Every plan you have underway on one screen, and one key press for every step of it.**
 
-plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows every plan with live PR states and starts the agent for you in a Rex or tmux pane, with the right prompt in the right directory.
+underway is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. underway shows every plan with live PR states and starts the agent for you in a pane of the Rex terminal or tmux, with the right prompt in the right directory.
 
-![plandeck: the plan list, then a plan's detail view with its agent's pane](docs/demo.gif)
+![underway: the plan list, then a plan's detail view with its agent's pane](docs/demo.gif)
 
 ## Install
 
 ```sh
-go install github.com/hionay/plandeck/cmd/plandeck@latest
-plandeck install-skills
-plandeck
+go install github.com/hionay/underway/cmd/underway@latest
+underway install-skills
+underway
 ```
 
-You need macOS, `claude`, `git`, `gh` logged in, and Rex or tmux 3.0+ for panes. Keep it running in a pinned Rex tab or tmux window. `plandeck doctor` checks your setup.
+You need macOS, `claude`, `git`, `gh` logged in, and Rex or tmux 3.0+ for panes. Keep it running in a pinned Rex tab or tmux window. `underway doctor` checks your setup.
 
 ## Plans
 
-A plan is `~/plans/<project>/<slug>.md`. plandeck reads the front matter; the body is ordinary markdown. The files and GitHub are the only state.
+A plan is `~/plans/<project>/<slug>.md`. underway reads the front matter; the body is ordinary markdown. The files and GitHub are the only state.
 
 ```markdown
 ---
@@ -39,10 +39,10 @@ blocked_by: []         # slugs of plans that must be done first
 
 1. **`n` capture.** Pick a project, type a slug and a title. You get a draft.
 2. **`w` write.** Claude runs `/plan-write` in a new pane and asks what it needs.
-3. **`r` approve.** Only you mark a plan ready, done or dropped.
+3. **`r` approve.** Only you move a plan to ready, done or dropped.
 4. **`g` run.** Claude starts `/plan-implement` in its own worktree and pane. `G` runs it in the background.
 5. **`enter` watch.** The detail view shows the plan, its PRs, the Log and a live tail of the pane. `a` jumps into the pane.
-6. **`s` / `v` shepherd.** `s` has the agent watch CI and review until merge. `v` starts a separate review.
+6. **`s` steward, `v` review.** `s` has the agent watch CI and review until merge. `v` starts a separate review.
 7. **`h` hand over.** When context runs long, a fresh pane continues from the Log.
 8. **`c` close.** Once every PR is merged, a checklist marks the plan done and removes the worktree, branch and pane.
 

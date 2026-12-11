@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 // Unknown is shown when gh fails or is missing.

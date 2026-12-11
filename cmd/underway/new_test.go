@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 var notRepo = &run.Fake{Fn: func(string, []string) ([]byte, error) {

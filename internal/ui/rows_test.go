@@ -9,8 +9,8 @@ import (
 	"charm.land/bubbles/v2/list"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/hionay/plandeck/internal/ghpr"
-	"github.com/hionay/plandeck/internal/plan"
+	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/plan"
 )
 
 func TestNeed(t *testing.T) {

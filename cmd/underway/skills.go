@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/hionay/plandeck/skills"
+	"github.com/hionay/underway/skills"
 )
 
 // installSkills copies each <name>/SKILL.md in src to dest. A file that exists
@@ -18,7 +18,7 @@ func installSkills(w io.Writer, src fs.FS, dest string, args []string) error {
 	force := false
 	for _, a := range args {
 		if a != "-f" {
-			return errors.New("usage: plandeck install-skills [-f]")
+			return errors.New("usage: underway install-skills [-f]")
 		}
 		force = true
 	}
@@ -51,7 +51,7 @@ func installSkills(w io.Writer, src fs.FS, dest string, args []string) error {
 		fmt.Fprintln(w, "wrote", s.Path)
 	}
 	if kept > 0 {
-		return fmt.Errorf("kept %d skill(s) that differ from plandeck's; -f overwrites them", kept)
+		return fmt.Errorf("kept %d skill(s) that differ from underway's; -f overwrites them", kept)
 	}
 	return nil
 }

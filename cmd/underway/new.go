@@ -10,18 +10,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hionay/plandeck/internal/gitx"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/gitx"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
 )
 
-// newPlan runs `plandeck new <slug> [title]`: the project is the main checkout's
+// newPlan runs `underway new <slug> [title]`: the project is the main checkout's
 // directory name, repo comes from origin, and the path is printed. Outside a
 // repo the project is the current directory's name and repo is left empty, so
 // a later `git init` there keeps the same project.
 func newPlan(ctx context.Context, w io.Writer, r run.Runner, root string, args []string) error {
 	if len(args) == 0 || !plan.SlugRE.MatchString(args[0]) {
-		return errors.New("usage: plandeck new <slug> [title...], slug in a-z 0-9 -")
+		return errors.New("usage: underway new <slug> [title...], slug in a-z 0-9 -")
 	}
 	var project, repo string
 	common, err := r.Output(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")

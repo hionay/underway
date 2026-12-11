@@ -7,12 +7,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hionay/plandeck/internal/ghpr"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
 )
 
-// ls prints one line per plan with its PR states: plandeck ls [project] [-a].
+// ls prints one line per plan with its PR states: underway ls [project] [-a].
 func ls(ctx context.Context, w io.Writer, r run.Runner, root string, args []string) error {
 	project, all := "*", false
 	for _, a := range args {

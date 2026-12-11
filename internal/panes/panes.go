@@ -1,4 +1,4 @@
-// Package panes drives the panes agents run in: Rex blocks or tmux panes, whichever plandeck runs inside.
+// Package panes drives the panes agents run in: Rex blocks or tmux panes, whichever underway runs inside.
 package panes
 
 import (
@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 type backend interface {
@@ -18,7 +18,7 @@ type backend interface {
 	close(ctx context.Context, r run.Runner, id string) error
 }
 
-var errNone = errors.New("no pane backend: run plandeck inside Rex or tmux")
+var errNone = errors.New("no pane backend: run underway inside Rex or tmux")
 
 // current picks Rex over tmux, so a tmux running inside a Rex pane still counts as Rex. It is nil outside both.
 func current() backend {
@@ -34,7 +34,7 @@ func current() backend {
 // holdOnFail closes the pane when argv exits 0 (claude's /exit) and waits for Enter otherwise, so a failed start shows its error.
 const holdOnFail = `"$@" || { printf '\nexited %d, press Enter to close' $?; read _; }`
 
-// Available reports whether plandeck runs inside a Rex or tmux pane.
+// Available reports whether underway runs inside a Rex or tmux pane.
 func Available() bool { return current() != nil }
 
 // Blocks returns pane ids by label. With duplicate labels the last one listed wins.

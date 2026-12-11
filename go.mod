@@ -1,4 +1,4 @@
-module github.com/hionay/plandeck
+module github.com/hionay/underway
 
 go 1.27
 

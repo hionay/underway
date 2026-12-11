@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hionay/plandeck/internal/run"
+	"github.com/hionay/underway/internal/run"
 )
 
 func TestLs(t *testing.T) {
@@ -22,7 +22,7 @@ func TestLs(t *testing.T) {
 	if err := ls(context.Background(), &b, f, "../../testdata/plans", []string{"-a"}); err != nil {
 		t.Fatal(err)
 	}
-	// Expected `plandeck ls -a` output for testdata/plans with those gh answers.
+	// Expected `underway ls -a` output for testdata/plans with those gh answers.
 	want := `active   alpha/active.md #1:MERGED #2:MERGED  <- all merged
 active   beta/listrepo.md #o/a#4:?
 done     beta/done.md #3:?

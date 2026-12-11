@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hionay/plandeck/internal/config"
-	"github.com/hionay/plandeck/internal/gitx"
-	"github.com/hionay/plandeck/internal/panes"
-	"github.com/hionay/plandeck/internal/plan"
-	"github.com/hionay/plandeck/internal/run"
-	"github.com/hionay/plandeck/skills"
+	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/gitx"
+	"github.com/hionay/underway/internal/panes"
+	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/run"
+	"github.com/hionay/underway/skills"
 )
 
 // Target is one claude start: argv run in Dir, in a pane labelled Label.

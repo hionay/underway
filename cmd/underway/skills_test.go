@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/hionay/plandeck/skills"
+	"github.com/hionay/underway/skills"
 )
 
 func TestInstallSkills(t *testing.T) {
