@@ -2,7 +2,7 @@
 
 **One screen for every plan you're working on, and one key press for every step of it.**
 
-plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it.
+plandeck is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. plandeck shows every plan with live PR states and starts the agent for you in a Rex or tmux pane, with the right prompt in the right directory.
 
 ![plandeck: the plan list, then a plan's detail view with its agent's pane](docs/demo.gif)
 
