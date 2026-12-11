@@ -5,6 +5,7 @@ builds:
     goos: [darwin, linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
+    mod_timestamp: "{{ .CommitTimestamp }}"
     ldflags: ["-s -w -X main.version={{.Tag}}"]
 archives:
   - formats: [tar.gz]

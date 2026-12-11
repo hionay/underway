@@ -8,7 +8,7 @@ underway is a terminal app for working with Claude Code from plans. Each piece o
 
 ## Install
 
-On macOS or Linux, take a binary from [Releases](https://github.com/hionay/underway/releases), or build it with Go:
+On macOS or Linux, take a binary from [Releases](https://github.com/hionay/underway/releases) and put `underway` on your `PATH`, or build it with Go:
 
 ```sh
 go install github.com/hionay/underway/cmd/underway@latest

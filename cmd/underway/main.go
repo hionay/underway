@@ -74,8 +74,11 @@ func mainErr(args []string) error {
 		return doctor(context.Background(), os.Stdout, r, skills.FS, dest, config.Path())
 	case "version", "-v", "--version":
 		v := version
-		if bi, ok := debug.ReadBuildInfo(); ok && v == "" {
-			v = bi.Main.Version // set by go install
+		if v == "" {
+			v = "(devel)"
+			if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
+				v = bi.Main.Version // set by go install
+			}
 		}
 		fmt.Println("underway", v)
 		return nil
