@@ -96,9 +96,10 @@ func keyHints(s string) string {
 // need you, in faint text what the list holds, PR loading or staleness (see prStatus), a
 // non-default agent, auto-run's plan panes out of its cap while on, and the monthly retro. It drops the right side when both don't fit.
 func (m Model) header(w int, crumb string) string {
-	left := "plandeck"
+	left, styled := "plandeck", strong.Render("plandeck")
 	if crumb != "" {
 		left += " › " + crumb
+		styled += faint.Render(" › " + crumb)
 	}
 	var parts []string
 	needs := ""
@@ -152,12 +153,12 @@ func (m Model) header(w int, crumb string) string {
 	}
 	lw, rw := ansi.StringWidth(left), ansi.StringWidth(right)
 	if lw > w {
-		return accent.Bold(true).Render(ansi.Truncate(left, w, "…"))
+		return ansi.Truncate(styled, w, "…")
 	}
 	if (len(parts) == 0 && !m.retro) || lw+2+rw > w {
-		return accent.Bold(true).Render(left)
+		return styled
 	}
-	return accent.Bold(true).Render(left) + strings.Repeat(" ", w-lw-rw) + right
+	return styled + strings.Repeat(" ", w-lw-rw) + right
 }
 
 // prStatus is the header's PR part: "PRs got/total" while a PR has not answered yet, else

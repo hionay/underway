@@ -41,7 +41,7 @@ func helpView(groups []keyGroup, w int) string {
 		for _, k := range g.keys {
 			keyW, descW = max(keyW, ansi.StringWidth(k.Help().Key)), max(descW, ansi.StringWidth(k.Help().Desc))
 		}
-		blocks[i] = []string{accent.Bold(true).Render(g.name)}
+		blocks[i] = []string{strong.Render(g.name)}
 		for _, k := range g.keys {
 			h := k.Help()
 			blocks[i] = append(blocks[i], keyStyle.Render(h.Key)+strings.Repeat(" ", keyW-ansi.StringWidth(h.Key))+"  "+faint.Render(h.Desc))

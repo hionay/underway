@@ -1247,7 +1247,7 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 	if tail != "" {
 		lines := strings.Split(strings.TrimRight(tail, "\n"), "\n")
 		lines = lines[max(0, len(lines)-paneTail):]
-		content += wrap.Render("\n"+accent.Bold(true).Render("Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
+		content += wrap.Render("\n"+strong.Render("Pane")+"\n"+strings.Join(lines, "\n")) + "\n"
 	}
 	return content
 }
