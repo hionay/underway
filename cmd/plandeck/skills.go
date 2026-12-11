@@ -12,7 +12,7 @@ import (
 )
 
 // installSkills copies each <name>/SKILL.md in src to dest. A file that exists
-// and differs is kept unless -f: it may be the user's own edit, or a symlink into dotfiles.
+// and differs is kept unless -f: it may be the user's own edit or a symlink.
 // Every target is read before the first write, so an unreadable one fails the command with nothing written.
 func installSkills(w io.Writer, src fs.FS, dest string, args []string) error {
 	force := false

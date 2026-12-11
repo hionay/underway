@@ -22,7 +22,7 @@ func TestLs(t *testing.T) {
 	if err := ls(context.Background(), &b, f, "../../testdata/plans", []string{"-a"}); err != nil {
 		t.Fatal(err)
 	}
-	// Same as `PLANS_DIR=testdata/plans plans -a` with those gh answers.
+	// Expected `plandeck ls -a` output for testdata/plans with those gh answers.
 	want := `active   alpha/active.md #1:MERGED #2:MERGED  <- all merged
 active   beta/listrepo.md #o/a#4:?
 done     beta/done.md #3:?

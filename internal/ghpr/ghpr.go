@@ -10,7 +10,7 @@ import (
 	"github.com/hionay/plandeck/internal/run"
 )
 
-// Unknown is shown when gh fails or is missing, matching `plans`.
+// Unknown is shown when gh fails or is missing.
 const Unknown = "?"
 
 // limit caps concurrent gh processes across the whole app.

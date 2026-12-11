@@ -127,8 +127,8 @@ func Load(root, path string) (Plan, error) {
 	return p, nil
 }
 
-// parseFront fills the front matter fields and returns the body. Mirrors the
-// `plans` yq query: missing or null status means draft; anything yq would fail on is Invalid.
+// parseFront fills the front matter fields and returns the body.
+// Missing or null status means draft; unparsable front matter is Invalid.
 func parseFront(p *Plan, s string) string {
 	first, rest, _ := strings.Cut(s, "\n")
 	if strings.TrimRight(first, "\r") != "---" {
@@ -179,7 +179,7 @@ func parseFront(p *Plan, s string) string {
 	if fm.Status != nil {
 		p.Status = *fm.Status
 	}
-	if p.Status == "" { // yq prints an empty line, `plans` turns that into invalid
+	if p.Status == "" { // an empty status line counts as invalid
 		p.Status = Invalid
 	}
 	return body
