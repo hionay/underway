@@ -37,7 +37,7 @@ var (
 
 	bold                                           = lipgloss.NewStyle().Bold(true)
 	faint, green, red, yellow, cyan, magenta, blue lipgloss.Style
-	accent, strong, keyStyle                       lipgloss.Style
+	strong, keyStyle                               lipgloss.Style
 	needStyle, statusStyle                         map[string]lipgloss.Style
 	stateMark                                      map[string]string
 )
@@ -48,7 +48,7 @@ func init() { setTheme(dragon) }
 func setTheme(p palette) {
 	fg := func(c color.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
 	faint, green, red, yellow, cyan, magenta, blue = fg(p.dim), fg(p.green), fg(p.red), fg(p.yellow), fg(p.aqua), fg(p.violet), fg(p.blue)
-	accent, strong, keyStyle = fg(p.accent), fg(p.fg).Bold(true), fg(p.blue).Bold(true)
+	strong, keyStyle = fg(p.fg).Bold(true), fg(p.blue).Bold(true)
 	needStyle = map[string]lipgloss.Style{
 		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "no log line": yellow, "close": green, "run": green,
 	}
