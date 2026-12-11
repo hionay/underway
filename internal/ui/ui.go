@@ -1337,6 +1337,10 @@ func (m *Model) renderMarkdown(md string, w int) string {
 		h.Prefix, h.Suffix, h.BackgroundColor, h.Color, h.Bold = "", "", nil, &acc, &yes
 	}
 	s.Code.Prefix, s.Code.Suffix, s.Code.BackgroundColor, s.Code.Color = "", "", nil, &blueHex
+	// Glamour wraps a quote as if its bar were Indent (1) columns wide; "│ " is 2, so every quoted
+	// line overflows and re-wraps without its bar. "▏" is one column and still leaves a gap.
+	bar := "▏"
+	s.BlockQuote.IndentToken = &bar
 	r, err := glamour.NewTermRenderer(glamour.WithStyles(s), glamour.WithWordWrap(w))
 	if err != nil {
 		return lipgloss.NewStyle().Width(w).Render(md)

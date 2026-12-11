@@ -49,7 +49,11 @@ func (m Model) splitBody(left string, bodyH int) string {
 	var prev []string
 	if it, ok := m.list.SelectedItem().(item); ok {
 		prev = strings.Split(m.detailContent(it.p, pw, ""), "\n")
+		for len(prev) > 0 && strings.TrimSpace(ansi.Strip(prev[len(prev)-1])) == "" {
+			prev = prev[:len(prev)-1] // Glamour's trailing blank lines are not "more"
+		}
 	}
+	cut := bodyH > 3 && len(prev) > bodyH-2 // the box's last inner line says what is below
 	frame := lipgloss.NewStyle().Foreground(m.rs.NormalDesc.GetForeground())
 	lines := strings.Split(left, "\n")
 	out := make([]string, 0, bodyH)
@@ -64,7 +68,9 @@ func (m Model) splitBody(left string, bodyH int) string {
 		case i == bodyH-1 && bodyH > 1:
 			p = frame.Render("╰" + strings.Repeat("─", pw+2) + "╯")
 		default:
-			if i-1 < len(prev) {
+			if cut && i == bodyH-2 {
+				p = faint.Render(fmt.Sprintf("↓ %d more lines", len(prev)-(bodyH-3)))
+			} else if i-1 < len(prev) {
 				p = ansi.Truncate(prev[i-1], pw, "")
 			}
 			p = frame.Render("│") + " " + p + strings.Repeat(" ", max(0, pw-ansi.StringWidth(p))) + " " + frame.Render("│")

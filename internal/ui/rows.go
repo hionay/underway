@@ -250,7 +250,7 @@ func scroll(sp []rowSpan, sel, top, h int) int {
 // needs you on the right, then, indented under it, path, date and PRs in columns shared by every row.
 func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	items := l.VisibleItems()
-	if h <= 0 || w < 5 {
+	if h <= 0 || w < 7 {
 		return ""
 	}
 	if len(items) == 0 {
@@ -262,7 +262,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 	sections := l.FilterState() == list.Unfiltered // filtered rows are in match order: one box
 	sp := spans(items, sections)
 	top = scroll(sp, l.Index(), top, h)
-	inner := w - 4 // "│ " and " │"
+	inner := w - 6 // "│ ", the mark column and " │"
 
 	pathW, stW, now := min(pathCol(items, sections), (w-2)*40/100), statusCol(items), time.Now()
 
@@ -283,9 +283,10 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 			continue
 		}
 		x := it.(item)
-		side, title := frame, rs.NormalTitle.UnsetPadding().Bold(true)
-		if i == l.Index() && !filtering {
-			side, title = lipgloss.NewStyle().Foreground(rs.SelectedTitle.GetForeground()), rs.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
+		title := rs.NormalTitle.UnsetPadding().Bold(true)
+		sel := i == l.Index() && !filtering
+		if sel {
+			title = rs.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
 		}
 
 		tag := need(x.p, x.states, x.status, x.ended)
@@ -332,8 +333,12 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		} else {
 			rows = append(rows, frame.Render("│"+strings.Repeat(" ", w-2)+"│"))
 		}
-		for _, ln := range lines {
-			rows = append(rows, side.Render("│")+" "+ln+strings.Repeat(" ", max(0, inner-ansi.StringWidth(ln)))+" "+side.Render("│"))
+		for k, ln := range lines {
+			mark := "  "
+			if sel && k == 0 { // a mark, not only colour: the selection must show without colour too
+				mark = title.Render("›") + " "
+			}
+			rows = append(rows, frame.Render("│")+" "+mark+ln+strings.Repeat(" ", max(0, inner-ansi.StringWidth(ln)))+" "+frame.Render("│"))
 		}
 		if r.closes {
 			rows = append(rows, frame.Render("╰"+strings.Repeat("─", w-2)+"╯"))
@@ -350,6 +355,17 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		i := slices.IndexFunc(sp, func(r rowSpan) bool { return top >= r.start && top < r.end })
 		if r := sp[i]; !(top == r.start && r.opens) && !(top == r.end-1 && r.closes) {
 			out[0] = boxTop(items[i].(item).group())
+		}
+	}
+	// A row's top line as the last line shows nothing of the row: say how many rows are below instead.
+	if end := top + h; h > 1 && end < sp[len(sp)-1].end {
+		if i := slices.IndexFunc(sp, func(r rowSpan) bool { return r.start == end-1 }); i >= 0 {
+			more := faint.Render(ansi.Truncate(fmt.Sprintf("↓ %d more", len(sp)-i), inner, ""))
+			if sp[i].opens { // the box above is closed: no sides
+				out[len(out)-1] = "    " + more
+			} else {
+				out[len(out)-1] = frame.Render("│") + "   " + more + strings.Repeat(" ", max(0, inner-ansi.StringWidth(more))) + " " + frame.Render("│")
+			}
 		}
 	}
 	return strings.Join(out, "\n")
@@ -440,7 +456,7 @@ func fitWidth(items []list.Item) int {
 		if _, _, ok := launch.PaneOf(x.panes, x.p); ok {
 			meta += 2 + ansi.StringWidth("▶ pane")
 		}
-		w = max(w, max(head, meta)+4) // "│ " and " │"
+		w = max(w, max(head, meta)+6) // "│ ", the mark column and " │"
 	}
 	return w
 }
