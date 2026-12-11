@@ -319,7 +319,7 @@ func TestProjectBoxes(t *testing.T) {
 	}
 	l := list.New(items, listDelegate(), 80, 30)
 	body := ansi.Strip(listBody(l, dragon.itemStyles(true), 0, 80, 30))
-	for _, want := range []string{"╭─ web 2 ", "╭─ api 1 ", "│ one    active ", "│ two    draft  ", "│ three  ready  "} {
+	for _, want := range []string{"╭─ web 2 ", "╭─ api 1 ", "│   one    active ", "│   two    draft  ", "│   three  ready  "} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in\n%s", want, body)
 		}

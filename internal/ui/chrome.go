@@ -25,7 +25,7 @@ const splitMin = 140
 func (m Model) contentWidth() int { return max(1, m.width-2*margin) }
 
 // previewMin is the narrowest the preview gets when the list widens to fit its rows.
-const previewMin = 80
+const previewMin = 72 // a common prose wrap width; lower squeezes the markdown
 
 // split reports whether the list shares the screen with a preview.
 func (m Model) split() bool { return m.width >= splitMin && !m.noPreview }
@@ -38,18 +38,19 @@ func (m Model) listWidth() int {
 	if !m.split() {
 		return cw
 	}
-	return max(cw*45/100, min(fitWidth(m.list.Items()), cw-3-previewMin))
+	return max(cw*45/100, min(fitWidth(m.list.Items()), cw-5-previewMin))
 }
 
-// splitBody puts the preview of the selected plan to the right of the list's body lines.
+// splitBody puts the preview of the selected plan to the right of the list's body lines, in a box
+// as tall as the body whose top lines up with the list's first box.
 func (m Model) splitBody(left string, bodyH int) string {
 	lw := m.listWidth()
-	pw := m.contentWidth() - lw - 3
+	pw := m.contentWidth() - lw - 5 // " " gap, then "│ " and " │"
 	var prev []string
 	if it, ok := m.list.SelectedItem().(item); ok {
 		prev = strings.Split(m.detailContent(it.p, pw, ""), "\n")
 	}
-	sep := " " + faint.Render("│") + " "
+	frame := lipgloss.NewStyle().Foreground(m.rs.NormalDesc.GetForeground())
 	lines := strings.Split(left, "\n")
 	out := make([]string, 0, bodyH)
 	for i := range bodyH {
@@ -57,10 +58,18 @@ func (m Model) splitBody(left string, bodyH int) string {
 		if i < len(lines) {
 			l = lines[i]
 		}
-		if i < len(prev) {
-			p = ansi.Truncate(prev[i], pw, "")
+		switch {
+		case i == 0:
+			p = frame.Render("╭" + strings.Repeat("─", pw+2) + "╮")
+		case i == bodyH-1 && bodyH > 1:
+			p = frame.Render("╰" + strings.Repeat("─", pw+2) + "╯")
+		default:
+			if i-1 < len(prev) {
+				p = ansi.Truncate(prev[i-1], pw, "")
+			}
+			p = frame.Render("│") + " " + p + strings.Repeat(" ", max(0, pw-ansi.StringWidth(p))) + " " + frame.Render("│")
 		}
-		out = append(out, l+strings.Repeat(" ", max(0, lw-ansi.StringWidth(l)))+sep+p)
+		out = append(out, l+strings.Repeat(" ", max(0, lw-ansi.StringWidth(l)))+" "+p)
 	}
 	return strings.Join(out, "\n")
 }

@@ -845,7 +845,7 @@ func TestSplitPreview(t *testing.T) {
 	right := func(m Model) string {
 		var out []string
 		for l := range strings.SplitSeq(m.View().Content, "\n") {
-			out = append(out, strings.TrimSpace(ansi.Strip(ansi.Cut(l, 2+lw+3, 160))))
+			out = append(out, strings.TrimSpace(ansi.Strip(ansi.Cut(l, 2+lw+1, 160))))
 		}
 		return strings.Join(out, "\n")
 	}
@@ -853,6 +853,9 @@ func TestSplitPreview(t *testing.T) {
 	r := right(m)
 	if !strings.Contains(r, sel.Title) || !strings.Contains(r, sel.Project+"/"+sel.Slug) {
 		t.Fatalf("preview misses %q:\n%s", sel.Title, r)
+	}
+	if rl := strings.Split(r, "\n"); !strings.HasPrefix(rl[1], "╭") || !strings.HasSuffix(rl[1], "╮") || !strings.HasPrefix(rl[2], "│") || !strings.HasPrefix(rl[len(rl)-2], "╰") {
+		t.Errorf("preview not boxed below the header:\n%s", r)
 	}
 	m, _ = press(m, "down")
 	next := m.list.SelectedItem().(item).p
