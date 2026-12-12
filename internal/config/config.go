@@ -52,7 +52,7 @@ const (
 
 // Defaults are the built-in actions; a config entry with the same key overrides the fields it sets.
 var Defaults = []Action{
-	{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {path}", Effort: "high"},
+	{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {path}", Effort: "medium"},
 	{Key: "s", Name: "steward", Where: AgentPane, Prompt: "/steward"}, // must run in the session that opened the PR
 	{Key: "v", Name: "review", Where: NewPane, Prompt: "Review this branch against main for {path} and report the findings. Do not fix anything."},
 	{Key: "m", Name: "retro", Where: NewPane, Prompt: "/plan-retro {plans}"},
@@ -90,7 +90,7 @@ const initial = `# underway config. PLANS_DIR, when set, wins over plans_dir.
 # name = "write"
 # where = "new-pane"
 # prompt = "/plan-write {path}"
-# effort = "high"
+# effort = "medium"
 
 # Agents for new-pane actions and g; tab switches between them. claude is built in.
 # cmd is the start of the command line; the prompt goes last.

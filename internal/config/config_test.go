@@ -72,7 +72,7 @@ prompt = "run the tests"
 	}
 
 	os.WriteFile(path, []byte("[[actions]]\nkey = \"w\"\nmodel = \"opus\"\n"), 0o644)
-	if c, err = Load(path); err != nil || !reflect.DeepEqual(c.Actions[0], Action{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {path}", Effort: "high", Model: "opus"}) {
+	if c, err = Load(path); err != nil || !reflect.DeepEqual(c.Actions[0], Action{Key: "w", Name: "write", Where: NewPane, Prompt: "/plan-write {path}", Effort: "medium", Model: "opus"}) {
 		t.Errorf("partial override: %+v %v", c.Actions[0], err)
 	}
 	os.WriteFile(path, []byte("[[actions]]\nkey = \"s\"\nwhere = \"new-pane\"\n"), 0o644)
