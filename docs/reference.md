@@ -4,7 +4,7 @@ What the [README](../README.md) leaves out: setup details, every key, the config
 
 ## Setup
 
-`underway install-skills` copies the skills underway's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument. `/plan-write` uses the superpowers plugin's brainstorming and writing-plans skills when you have them.
+`underway install-skills` copies the skills underway's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument.
 
 Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`. The first time you launch something for a project, underway asks for the project's checkout and remembers it.
 

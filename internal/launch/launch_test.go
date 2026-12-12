@@ -51,7 +51,7 @@ func TestArgv(t *testing.T) {
 		{Run(p, co, claude, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s"},
 		{Run(p, co, claude, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s --model sonnet"},
 		{Run(p, co, claude, true, nil), "(" + co + ") claude --bg -w s /plan-implement " + path},
-		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort high /plan-write " + path},
+		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort medium /plan-write " + path},
 		{act(review, agy), "rex split --cwd " + co + " --label proj/s:review@agy --json -- sh -c " + hold + " sh env X=1 agy -i --effort high a " + path},
 		{act(review, claude), "rex split --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --effort high --model opus c " + path},
 	} {
