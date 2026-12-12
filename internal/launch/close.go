@@ -21,12 +21,17 @@ type Step struct {
 
 // CloseSteps lists the close ritual for p, leaving out steps with nothing to do.
 // merged reports every PR of p as MERGED; setting done is refused without it.
-// No step forces: a dirty worktree or an unmerged branch fails and is reported.
+// A plan with no PRs ignores merged: its worktree branch must be on origin's default branch instead.
+// No step forces: a dirty worktree or an unpushed branch fails and is reported.
 func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string, ids map[string]string, merged bool) ([]Step, error) {
 	var steps []Step
 	if p.Status != "done" && p.Status != "dropped" { // a dropped plan only needs its worktree, branch and pane cleaned up
-		if !merged || len(p.PRs) == 0 {
-			return nil, fmt.Errorf("%s: not every PR is MERGED (or it has none), close needs them merged", p.Slug)
+		if len(p.PRs) == 0 {
+			if err := onOrigin(ctx, r, checkout, p.Slug); err != nil {
+				return nil, err
+			}
+		} else if !merged {
+			return nil, fmt.Errorf("%s: not every PR is MERGED, close needs them merged", p.Slug)
 		}
 		steps = append(steps, Step{"set status: done in " + p.Rel, func(context.Context) error { return plan.SetStatus(p.Path, "done") }})
 	}
@@ -52,12 +57,44 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 	}
 	branch := Branch(p.Slug)
 	if _, err := r.Output(ctx, "git", "-C", checkout, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
-		steps = append(steps, git("branch", "-d", branch))
+		if len(p.PRs) == 0 { // local main is behind origin, so -d would refuse; onOrigin guards the -D
+			steps = append(steps, Step{"git -C " + checkout + " branch -D " + branch, func(ctx context.Context) error {
+				if err := onOrigin(ctx, r, checkout, p.Slug); err != nil {
+					return err
+				}
+				_, err := r.Output(ctx, "git", "-C", checkout, "branch", "-D", branch)
+				return err
+			}})
+		} else {
+			steps = append(steps, git("branch", "-d", branch))
+		}
 	}
 	if id, _, ok := PaneOf(ids, p); ok {
 		steps = append(steps, Step{"close pane " + id, func(ctx context.Context) error { return panes.Close(ctx, r, id) }})
 	}
 	return steps, nil
+}
+
+// onOrigin checks that the worktree branch of slug is on origin's default branch (a plan pushed without a PR).
+func onOrigin(ctx context.Context, r run.Runner, checkout, slug string) error {
+	branch := Branch(slug)
+	ok := func(args ...string) bool {
+		_, err := r.Output(ctx, "git", append([]string{"-C", checkout}, args...)...)
+		return err == nil
+	}
+	if !ok("rev-parse", "--verify", "--quiet", "refs/heads/"+branch) {
+		return fmt.Errorf("%s: no PRs and no %s branch to check; set status: done by hand to close it", slug, branch)
+	}
+	fctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _ = r.Output(fctx, "git", "-C", checkout, "fetch", "--quiet", "origin") // offline: the cached ref does
+	if !ok("rev-parse", "--verify", "--quiet", "origin/HEAD") {
+		return fmt.Errorf("%s: no origin/HEAD to check against (git remote set-head origin -a)", slug)
+	}
+	if !ok("merge-base", "--is-ancestor", branch, "origin/HEAD") {
+		return fmt.Errorf("%s: %s has commits not on origin/HEAD, push them first", slug, branch)
+	}
+	return nil
 }
 
 const handoverPrompt = "Handover: add one line to the ## Log of %s with what is done and what is left, then stop. A fresh session continues from that line."

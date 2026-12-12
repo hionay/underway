@@ -57,7 +57,7 @@ blocked_by: []         # slugs of plans that must be done first
 5. **`enter` watch.** The detail view shows the plan, its PRs, the Log and a live tail of the pane. `a` jumps into the pane.
 6. **`s` steward, `v` review.** `s` has the agent watch CI and review until merge. `v` starts a separate review.
 7. **`h` hand over.** When context runs long, a fresh pane continues from the Log.
-8. **`c` close.** Once every PR is merged, a checklist marks the plan done and removes the worktree, branch and pane.
+8. **`c` close.** Once every PR is merged (or, for a plan with no PRs, its branch is on origin's default branch), a checklist marks the plan done and removes the worktree, branch and pane.
 
 ## Reading the list
 
