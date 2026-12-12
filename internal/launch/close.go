@@ -22,7 +22,7 @@ type Step struct {
 // CloseSteps lists the close ritual for p, leaving out steps with nothing to do.
 // merged reports every PR of p as MERGED; setting done is refused without it.
 // A plan with no PRs ignores merged: its worktree branch must be on origin's default branch instead.
-// No step forces: a dirty worktree or an unpushed branch fails and is reported.
+// No step forces, except the -D of a no-PR plan, which onOrigin guards: a dirty worktree or an unpushed branch fails and is reported.
 func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string, ids map[string]string, merged bool) ([]Step, error) {
 	var steps []Step
 	if p.Status != "done" && p.Status != "dropped" { // a dropped plan only needs its worktree, branch and pane cleaned up
