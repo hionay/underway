@@ -143,6 +143,84 @@ func TestClose(t *testing.T) {
 		}
 	})
 
+	t.Run("no PRs", func(t *testing.T) {
+		// withOrigin gives co a bare origin with main pushed; the plan has no PRs.
+		withOrigin := func(t *testing.T) (string, plan.Plan) {
+			co, p := scratch(t)
+			p.PRs = nil
+			bare := t.TempDir()
+			git(t, bare, "init", "-q", "--bare", "-b", "main")
+			git(t, co, "remote", "add", "origin", bare)
+			git(t, co, "push", "-q", "origin", "main")
+			git(t, co, "remote", "set-head", "origin", "main")
+			return co, p
+		}
+		cmds := func(steps []Step) (c []string) {
+			for _, s := range steps {
+				c = append(c, s.Cmd)
+			}
+			return
+		}
+
+		t.Run("pushed", func(t *testing.T) {
+			co, p := withOrigin(t)
+			git(t, Worktree(co, "s"), "commit", "-q", "--allow-empty", "-m", "work")
+			git(t, Worktree(co, "s"), "push", "-q", "origin", "HEAD:main")
+			steps, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"set status: done in proj/s.md", "git -C " + co + " worktree remove .claude/worktrees/s", "git -C " + co + " branch -D worktree-s", "close pane block:9"}
+			if got := cmds(steps); !slices.Equal(got, want) {
+				t.Fatalf("steps\n%q\nwant\n%q", got, want)
+			}
+			if i := closeAll(t, steps); i != -1 || branchExists(co) {
+				t.Fatalf("failed at %d, branch left %v", i, branchExists(co))
+			}
+			if q, _ := plan.Load(filepath.Dir(p.Path), p.Path); q.Status != "done" {
+				t.Errorf("status %s", q.Status)
+			}
+		})
+
+		t.Run("unpushed", func(t *testing.T) {
+			co, p := withOrigin(t)
+			git(t, Worktree(co, "s"), "commit", "-q", "--allow-empty", "-m", "work")
+			if _, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false); err == nil || !strings.Contains(err.Error(), "not on origin/HEAD") {
+				t.Errorf("got %v", err)
+			}
+		})
+
+		t.Run("no branch", func(t *testing.T) {
+			co, p := withOrigin(t)
+			git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "s"))
+			git(t, co, "branch", "-d", "worktree-s")
+			if _, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false); err == nil || !strings.Contains(err.Error(), "no worktree-s branch") {
+				t.Errorf("got %v", err)
+			}
+		})
+
+		t.Run("no origin", func(t *testing.T) {
+			co, p := scratch(t)
+			p.PRs = nil
+			if _, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false); err == nil || !strings.Contains(err.Error(), "no origin/HEAD") {
+				t.Errorf("got %v", err)
+			}
+		})
+
+		t.Run("dropped and unpushed keeps the branch", func(t *testing.T) {
+			co, p := withOrigin(t)
+			p.Status = "dropped"
+			git(t, Worktree(co, "s"), "commit", "-q", "--allow-empty", "-m", "work")
+			steps, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i := closeAll(t, steps); i != 1 || !branchExists(co) { // the worktree goes (clean), the branch step refuses
+				t.Errorf("failed at %d, branch left %v", i, branchExists(co))
+			}
+		})
+	})
+
 	t.Run("dropped cleans up without merged PRs", func(t *testing.T) {
 		co, p := scratch(t)
 		p.Status = "dropped"
