@@ -107,32 +107,30 @@ func TestArgv(t *testing.T) {
 func TestPreflight(t *testing.T) {
 	ok := plan.Plan{Project: "proj", Slug: "s", Status: "ready", Repo: "o/r", BlockedBy: []string{"b"}}
 	sib := []plan.Plan{{Slug: "b", Status: "done"}}
-	if err := Preflight(ok, sib, "o/r", false, nil); err != nil {
+	if err := Preflight(ok, sib, "o/r", nil); err != nil {
 		t.Fatalf("ready plan refused: %v", err)
 	}
 	active := ok
 	active.Status = "active"
-	if err := Preflight(active, sib, "o/r", true, nil); err != nil {
-		t.Fatalf("active with worktree refused: %v", err)
+	if err := Preflight(active, sib, "o/r", nil); err != nil {
+		t.Fatalf("active refused: %v", err)
 	}
 	for name, tc := range map[string]struct {
 		p     plan.Plan
 		sib   []plan.Plan
 		repo  string
-		wt    bool
 		panes map[string]string
 		want  string
 	}{
-		"draft":           {plan.Plan{Slug: "s", Status: "draft", Repo: "o/r"}, nil, "o/r", false, nil, "is draft"},
-		"active no wt":    {active, sib, "o/r", false, nil, "is active"},
-		"blocked":         {ok, []plan.Plan{{Slug: "b", Status: "active"}}, "o/r", false, nil, "blocked by b (active)"},
-		"blocker missing": {ok, nil, "o/r", false, nil, "blocked by b (missing)"},
-		"wrong repo":      {ok, sib, "x/y", false, nil, "origin"},
-		"no repo":         {plan.Plan{Slug: "s", Status: "ready"}, nil, "", false, nil, "origin"},
-		"running":         {ok, sib, "o/r", false, map[string]string{"proj/s": "block:1"}, "already has a pane"},
-		"running agy":     {ok, sib, "o/r", false, map[string]string{"proj/s@agy": "block:1"}, "already has a pane"},
+		"draft":           {plan.Plan{Slug: "s", Status: "draft", Repo: "o/r"}, nil, "o/r", nil, "is draft"},
+		"blocked":         {ok, []plan.Plan{{Slug: "b", Status: "active"}}, "o/r", nil, "blocked by b (active)"},
+		"blocker missing": {ok, nil, "o/r", nil, "blocked by b (missing)"},
+		"wrong repo":      {ok, sib, "x/y", nil, "origin"},
+		"no repo":         {plan.Plan{Slug: "s", Status: "ready"}, nil, "", nil, "origin"},
+		"running":         {ok, sib, "o/r", map[string]string{"proj/s": "block:1"}, "already has a pane"},
+		"running agy":     {ok, sib, "o/r", map[string]string{"proj/s@agy": "block:1"}, "already has a pane"},
 	} {
-		err := Preflight(tc.p, tc.sib, tc.repo, tc.wt, tc.panes)
+		err := Preflight(tc.p, tc.sib, tc.repo, tc.panes)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", name, err, tc.want)
 		}
