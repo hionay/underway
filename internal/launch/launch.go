@@ -39,12 +39,12 @@ func exists(dir string) bool {
 
 // Preflight returns why p must not run, nil if it may. siblings are the plans of
 // p's project, done ones included; ids are pane ids by label.
-func Preflight(p plan.Plan, siblings []plan.Plan, origin string, hasWT bool, ids map[string]string) error {
+func Preflight(p plan.Plan, siblings []plan.Plan, origin string, ids map[string]string) error {
 	if _, _, ok := PaneOf(ids, p); ok {
 		return fmt.Errorf("%s already has a pane, press a to focus it", p.Slug)
 	}
-	if p.Status != "ready" && !(p.Status == "active" && hasWT) {
-		return fmt.Errorf("%s is %s: run needs ready, or active with a worktree", p.Slug, p.Status)
+	if p.Status != "ready" && p.Status != "active" {
+		return fmt.Errorf("%s is %s: run needs ready or active", p.Slug, p.Status)
 	}
 	status := map[string]string{}
 	for _, s := range siblings {
@@ -192,7 +192,7 @@ func Check(ctx context.Context, r run.Runner, root string, p plan.Plan, checkout
 	if fill {
 		p.Repo = origin
 	}
-	if err := Preflight(p, siblings, origin, exists(Worktree(checkout, p.Slug)), ids); err != nil || !fill {
+	if err := Preflight(p, siblings, origin, ids); err != nil || !fill {
 		return err // a plan that fails preflight is left as it was
 	}
 	return plan.SetRepo(p.Path, origin)
