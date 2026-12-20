@@ -23,6 +23,7 @@ type lsPR struct {
 	State  string `json:"state"`
 	Checks string `json:"checks"`
 	Review string `json:"review"`
+	Error  string `json:"error,omitempty"`
 }
 
 type lsPlan struct {
@@ -82,7 +83,7 @@ func ls(ctx context.Context, w io.Writer, r run.Runner, root string, args []stri
 			}
 			for _, pr := range p.PRs {
 				s := states[ghpr.Key(p.Repo, pr)]
-				out[i].PRs = append(out[i].PRs, lsPR{PR: pr, State: s.State, Checks: s.Checks, Review: s.Review})
+				out[i].PRs = append(out[i].PRs, lsPR{PR: pr, State: s.State, Checks: s.Checks, Review: s.Review, Error: s.Err})
 			}
 		}
 		enc := json.NewEncoder(w)

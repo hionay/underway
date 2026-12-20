@@ -189,6 +189,7 @@ type Model struct {
 	states    map[string]ghpr.PR
 	seen      map[string]time.Time // PR key -> time of its last good answer
 	kept      map[string]bool      // PR keys showing their last good state after a failed fetch
+	prErr     map[string]string    // PR key -> why its last fetch failed; cleared on a good answer
 	panes     map[string]string    // pane ids by label, from the last load
 	live      map[string]string    // plan pane label -> the plan's LastLog when the pane was first seen
 	ended     map[string]string    // plan pane label -> LastLog when its pane went away; in memory only
@@ -250,7 +251,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
 		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
@@ -672,10 +673,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case msg.pr.State != ghpr.Unknown:
 				m.states[msg.key], m.seen[msg.key] = msg.pr, time.Now()
 				delete(m.kept, msg.key)
+				delete(m.prErr, msg.key)
 			case old == "" || old == pending || old == ghpr.Unknown:
 				m.states[msg.key] = msg.pr
 			default: // a gh failure must not wipe a known state, see prStatus
 				m.kept[msg.key] = true
+			}
+			if msg.pr.State == ghpr.Unknown {
+				m.prErr[msg.key] = msg.pr.Err
 			}
 			m.renderDetail()
 			return m, m.setRows(false)
@@ -1222,6 +1227,9 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 	b.WriteString(faint.Render(strings.Join(facts, " · ")) + "\n")
 	if len(p.PRs) > 0 {
 		b.WriteString(faint.Render("PRs ") + prMarks(p, p.PRs, m.states) + "\n")
+		for _, l := range prErrLines(p, m.states, m.prErr) {
+			b.WriteString(l + "\n")
+		}
 	}
 	if len(p.BlockedBy) > 0 {
 		b.WriteString(faint.Render("blocked by ") + strings.Join(p.BlockedBy, ", ") + "\n")

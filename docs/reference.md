@@ -23,7 +23,7 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 
 Plans that need you come first, then the most recently touched. Drafts never get a tag. `agent asks` applies to ready and active plans. A plan that turns `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` sends a terminal notification.
 
-Open PRs also show `✗ci` / `…ci` and `changes` / `approved`. A PR written as `owner/repo#n` is looked up in that repo. If `gh` fails, the last known state stays and the header shows its age.
+Open PRs also show `✗ci` / `…ci` and `changes` / `approved`. A PR written as `owner/repo#n` is looked up in that repo. If `gh` fails, the last known state stays. A `?` now carries gh's reason (`HTTP 401`, `API rate limit exceeded`, a timeout): the header shows `PRs ? <reason>`, the detail view lists it under the PR line, and `ls --json` has it as `error`. With no failure, the header shows the age of a kept state.
 
 ## Keys
 
