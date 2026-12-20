@@ -27,7 +27,7 @@ Open PRs also show `✗ci` / `…ci` and `changes` / `approved`. A PR written as
 
 ## Context size
 
-Every few seconds underway reads the newest Claude transcript (`~/.claude/projects/<worktree path with every character outside letters, digits and `-` turned into `-`>/*.jsonl`) of each plan that has an open pane and an existing worktree. The size is the input, cache-creation and cache-read tokens of the last main-thread assistant turn, read from the last 512 KiB of the file. It shows as `142k` at the end of the row's second line and as `context 142k / 150k` in the detail view, yellow at or over `handover_tokens`. An active plan at or over it gets the `hand over` tag, which ranks below `changes requested` and above `no log line`. A negative value is an error. Only Claude agents are read.
+Every few seconds underway reads the newest Claude transcript (`~/.claude/projects/<worktree path with every character outside letters, digits and `-` turned into `-`>/*.jsonl`) of each plan that has an open pane and an existing worktree. The size is the input, cache-creation and cache-read tokens of the last main-thread assistant turn, read from the end of the file (the last 512 KiB, widened up to 8 MiB when one long line, such as a big tool result, fills that window; past that the size is unknown). After a handover the old session's transcript is ignored until the new session writes. It shows as `142k` at the end of the row's second line and as `context 142k / 150k` in the detail view, yellow at or over `handover_tokens`. An active plan at or over it gets the `hand over` tag, which ranks below `changes requested` and above `no log line`. A negative value is an error. Only Claude agents are read.
 
 ## Keys
 
@@ -103,7 +103,7 @@ underway log <plan> <text...>    # add a dated line to the plan's Log
 underway status <plan> <status>  # set draft or active; ready, done and dropped are refused
 underway new <slug> [title...]   # create a draft, print its path
 underway install-skills [-f]     # install or update the skills
-underway doctor                  # check git, gh, claude, Rex or tmux 3.0+, the skills, the config, each project path and the plans folder; exits 1 on a failure
+underway doctor                  # check git, gh, claude, Rex or tmux 3.0+, that the `underway` on PATH knows `log` and `status`, the skills, the config, each project path and the plans folder; exits 1 on a failure
 underway version                 # print the version (also -v and --version)
 ```
 
@@ -111,7 +111,7 @@ underway version                 # print the version (also -v and --version)
 
 `ls --json` prints one array sorted by `rel`, `[]` when empty. Each plan has `project`, `slug`, `path` (absolute), `rel`, `status`, `repo`, `blocked_by`, `prs` (`pr`, `state`, `checks`, `review`), `need` and `last_log`.
 
-`<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug (done and dropped plans included; an ambiguous slug lists the matches). `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there. A done or dropped plan can't be changed either.
+`<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug (done and dropped plans included; an ambiguous slug lists the matches). A path must be inside the plans folder, and a path to a missing file says `no plan file`. `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there. A done or dropped plan can't be changed either.
 
 `doctor` checks that each `[projects]` path is the top of a git checkout (one `project <name>` line each) and that the plans folder exists. A plans folder that isn't a git repo is only noted: `close` skips the plan commit there.
 

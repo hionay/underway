@@ -16,6 +16,9 @@ import (
 // tail is how much of the file's end Tokens reads: transcripts reach many MB and the last turn is at the end.
 const tail = 512 << 10
 
+// maxTail caps how far the window grows for a very long last line.
+const maxTail = 8 << 20
+
 // Escape turns a working directory into the name of its transcript folder: every rune
 // outside [A-Za-z0-9-] becomes "-". "/a/.claude/x" is "-a--claude-x".
 func Escape(path string) string {
@@ -69,16 +72,29 @@ func fromFile(path string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	off := max(fi.Size()-tail, 0)
+	// A line longer than the window (a tool result with a big file or an image) leaves no whole
+	// line in it, so the window doubles until it finds a turn, covers the file or hits maxTail.
+	for win := int64(tail); ; win *= 2 {
+		n, whole, err := scan(f, fi.Size(), win)
+		if err != nil || n > 0 || whole || win >= maxTail {
+			return n, err
+		}
+	}
+}
+
+// scan returns the size of the last real main-thread assistant turn in the last win bytes of f.
+// whole says the window held the whole file, so a larger one finds nothing more.
+func scan(f *os.File, size, win int64) (n int, whole bool, err error) {
+	off := max(size-win, 0)
 	if off > 0 {
 		off-- // one byte early, so a line that starts exactly at the window is whole
 	}
 	if _, err := f.Seek(off, io.SeekStart); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	b, err := io.ReadAll(f)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	lines := bytes.Split(b, []byte("\n"))
 	if off > 0 {
@@ -101,8 +117,8 @@ func fromFile(path string) (int, error) {
 		}
 		u := v.Message.Usage
 		if n := u.In + u.Create + u.Read; n > 0 { // synthetic turns (an interrupt, an API error) carry no usage
-			return n, nil
+			return n, off == 0, nil
 		}
 	}
-	return 0, nil
+	return 0, off == 0, nil
 }

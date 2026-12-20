@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -216,5 +217,39 @@ func TestDoctorProjectsAndPlansFolder(t *testing.T) {
 	_ = doctor(context.Background(), &out, r, fstest.MapFS{}, t.TempDir(), cfg)
 	if !strings.Contains(out.String(), "FAIL  plans folder") || !strings.Contains(out.String(), "fix: mkdir -p "+filepath.Join(plans, "nope")) {
 		t.Errorf("missing plans folder:\n%s", out.String())
+	}
+}
+
+func TestDoctorSelfCheck(t *testing.T) {
+	t.Setenv("PLANS_DIR", t.TempDir())
+	cfg := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(cfg, []byte("[projects]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		err  error
+		want string // "" passes
+	}{
+		{"new build: usage error only", errors.New(`underway: usage: underway log <plan> <text...>`), ""},
+		{"old build", errors.New(`underway: unknown command "log"`), `has no "log" command`},
+		{"cannot start", &exec.Error{Name: "underway", Err: os.ErrPermission}, "can't run the underway on PATH"},
+		{"missing", &exec.Error{Name: "underway", Err: exec.ErrNotFound}, "underway is not on PATH"},
+	} {
+		r := &run.Fake{Fn: func(name string, _ []string) ([]byte, error) {
+			if name == "underway" {
+				return nil, c.err
+			}
+			return nil, nil
+		}}
+		var out bytes.Buffer
+		err := doctor(context.Background(), &out, r, fstest.MapFS{}, t.TempDir(), cfg)
+		failed := strings.Contains(out.String(), "FAIL  underway on PATH")
+		if c.want == "" && failed {
+			t.Errorf("%s: failed:\n%s", c.name, out.String())
+		}
+		if c.want != "" && (err == nil || !strings.Contains(out.String(), c.want)) {
+			t.Errorf("%s: err=%v out:\n%s", c.name, err, out.String())
+		}
 	}
 }

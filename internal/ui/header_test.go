@@ -316,3 +316,42 @@ func drain(cmd tea.Cmd) []tea.Msg {
 	walk(cmd)
 	return out
 }
+
+// After a handover the old session's transcript is the newest until the new one writes: it must not count.
+func TestCtxRefreshIgnoresOldSessionAfterHandover(t *testing.T) {
+	_, cfg := setup(t)
+	cfg.HandoverTokens = 150000
+	home, co := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	cfg.Projects = map[string]string{"alpha": co}
+	m := loaded(t, cfg, "alpha/active.md")
+	var p plan.Plan
+	for _, x := range m.plans {
+		if x.Rel == "alpha/active.md" {
+			p = x
+		}
+	}
+	wt := launch.Worktree(co, p.Slug)
+	proj := filepath.Join(home, ".claude", "projects", transcript.Escape(wt))
+	os.MkdirAll(wt, 0o755)
+	os.MkdirAll(proj, 0o755)
+	old := filepath.Join(proj, "old.jsonl")
+	os.WriteFile(old, []byte(`{"type":"assistant","message":{"usage":{"input_tokens":170000}}}`+"\n"), 0o644)
+	m.panes[p.Label()] = "b1"
+	m.tokens[p.Label()] = 170000
+
+	tm, _ := m.Update(handMsg{p.Label(), doneMsg{info: "handed over"}})
+	m = tm.(Model)
+	if _, ok := m.tokens[p.Label()]; ok {
+		t.Error("the handover must clear the old size at once")
+	}
+	if msg := m.ctxRefresh()().(ctxMsg); len(msg.tokens) != 0 {
+		t.Errorf("old transcript counted: %v", msg.tokens)
+	}
+	time.Sleep(10 * time.Millisecond)
+	fresh := filepath.Join(proj, "new.jsonl")
+	os.WriteFile(fresh, []byte(`{"type":"assistant","message":{"usage":{"input_tokens":9000}}}`+"\n"), 0o644)
+	if msg := m.ctxRefresh()().(ctxMsg); msg.tokens[p.Label()] != 9000 {
+		t.Errorf("new session not read: %v", msg.tokens)
+	}
+}

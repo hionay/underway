@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -43,6 +44,8 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 		panes = tmuxCheck(ctx, r)
 	}
 	report("rex or tmux", panes, "install Rex or tmux 3.0+; underway opens agent panes in them")
+
+	report("underway on PATH", selfCheck(ctx, r), "rebuild and install it (go install github.com/hionay/underway/cmd/underway@latest, or brew upgrade underway); the skills call underway log and status")
 
 	var serr error
 	var bad []string
@@ -138,4 +141,26 @@ func tmuxCheck(ctx context.Context, r run.Runner) error {
 func filepathBase(p string) string {
 	p = strings.TrimSuffix(p, "/SKILL.md")
 	return p[strings.LastIndex(p, "/")+1:]
+}
+
+// selfCheck runs the underway found on PATH, the one the skills call, with no arguments to its
+// newest commands: an older build answers `unknown command`, a missing one fails to start.
+func selfCheck(ctx context.Context, r run.Runner) error {
+	for _, cmd := range []string{"log", "status"} {
+		_, err := r.Output(ctx, "underway", cmd)
+		if err == nil {
+			continue
+		}
+		if strings.Contains(err.Error(), "unknown command") {
+			return fmt.Errorf("the underway on PATH has no %q command, it is older than this one", cmd)
+		}
+		if errors.Is(err, exec.ErrNotFound) {
+			return errors.New("underway is not on PATH")
+		}
+		var se *exec.Error
+		if errors.As(err, &se) {
+			return fmt.Errorf("can't run the underway on PATH: %w", err)
+		}
+	}
+	return nil
 }
