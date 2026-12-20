@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 func TestDoctor(t *testing.T) {
 	src := fstest.MapFS{"a/SKILL.md": {Data: []byte("a")}}
 	dest := t.TempDir()
+	t.Setenv("PLANS_DIR", t.TempDir())
 	cfg := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(cfg, []byte("[projects]\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -101,5 +103,112 @@ func TestDoctor(t *testing.T) {
 	out.Reset()
 	if err := doctor(context.Background(), &out, r, src, dest, cfg); err == nil || !strings.Contains(out.String(), "FAIL  rex or tmux") {
 		t.Fatalf("no panes: err=%v out:\n%s", err, out.String())
+	}
+}
+
+func TestTmuxVersion(t *testing.T) {
+	for _, c := range []struct {
+		in           string
+		major, minor int
+		ok           bool
+	}{
+		{"tmux 3.4\n", 3, 4, true},
+		{"tmux 3.3a", 3, 3, true},
+		{"tmux next-3.5", 3, 5, true},
+		{"tmux 2.9", 2, 9, true},
+		{"tmux master", 0, 0, false},
+		{"", 0, 0, false},
+	} {
+		major, minor, ok := tmuxVersion(c.in)
+		if major != c.major || minor != c.minor || ok != c.ok {
+			t.Errorf("%q: got %d.%d %v", c.in, major, minor, ok)
+		}
+	}
+}
+
+func TestDoctorTmuxOld(t *testing.T) {
+	t.Setenv("PLANS_DIR", t.TempDir())
+	cfg := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(cfg, []byte("[projects]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ out, want string }{{"tmux 2.9", "tmux 2.9 is older than 3.0"}, {"tmux 3.4", ""}, {"tmux master", ""}} {
+		r := &run.Fake{Fn: func(name string, _ []string) ([]byte, error) {
+			switch name {
+			case "rex":
+				return nil, errors.New("not found")
+			case "tmux":
+				return []byte(c.out), nil
+			}
+			return nil, nil
+		}}
+		var out bytes.Buffer
+		err := doctor(context.Background(), &out, r, fstest.MapFS{}, t.TempDir(), cfg)
+		if c.want == "" && strings.Contains(out.String(), "FAIL  rex or tmux") {
+			t.Errorf("%s: failed:\n%s", c.out, out.String())
+		}
+		if c.want != "" && (err == nil || !strings.Contains(out.String(), c.want)) {
+			t.Errorf("%s: err=%v out:\n%s", c.out, err, out.String())
+		}
+	}
+}
+
+func TestDoctorProjectsAndPlansFolder(t *testing.T) {
+	plans := t.TempDir()
+	t.Setenv("PLANS_DIR", plans)
+	good, sub, file := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "f")
+	if err := os.Mkdir(filepath.Join(good, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "gone")
+	cfg := filepath.Join(t.TempDir(), "config.toml")
+	body := fmt.Sprintf("[projects]\ngood = %q\nsub = %q\ngone = %q\nfile = %q\n", good, sub, missing, file)
+	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := map[string]string{good: filepath.Join(good, ".git"), sub: filepath.Join(good, ".git")} // sub is a subfolder of good's repo
+	notRepo := true
+	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		if name == "git" && len(args) > 1 && args[0] == "-C" {
+			if args[2] == "rev-parse" && args[3] == "--is-inside-work-tree" {
+				if notRepo {
+					return nil, errors.New("not a git repository")
+				}
+				return []byte("true"), nil
+			}
+			return []byte(gitDir[args[1]]), nil
+		}
+		return nil, nil
+	}}
+	var out bytes.Buffer
+	err := doctor(context.Background(), &out, r, fstest.MapFS{}, t.TempDir(), cfg)
+	got := out.String()
+	if err == nil {
+		t.Fatalf("want failures:\n%s", got)
+	}
+	for _, want := range []string{"ok    project good\n", "FAIL  project sub:", "FAIL  project gone:", "FAIL  project file:", "fix the path in " + cfg, "ok    plans folder: not a git repo, close won't commit plan files"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Index(got, "project file") > strings.Index(got, "project good") || strings.Index(got, "project good") > strings.Index(got, "project sub") {
+		t.Errorf("projects not in name order:\n%s", got)
+	}
+
+	notRepo = false
+	out.Reset()
+	_ = doctor(context.Background(), &out, r, fstest.MapFS{}, t.TempDir(), cfg)
+	if !strings.Contains(out.String(), "ok    plans folder\n") {
+		t.Errorf("git plans folder:\n%s", out.String())
+	}
+
+	t.Setenv("PLANS_DIR", filepath.Join(plans, "nope"))
+	out.Reset()
+	_ = doctor(context.Background(), &out, r, fstest.MapFS{}, t.TempDir(), cfg)
+	if !strings.Contains(out.String(), "FAIL  plans folder") || !strings.Contains(out.String(), "fix: mkdir -p "+filepath.Join(plans, "nope")) {
+		t.Errorf("missing plans folder:\n%s", out.String())
 	}
 }
