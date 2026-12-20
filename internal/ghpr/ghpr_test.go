@@ -45,6 +45,8 @@ func TestFetchErr(t *testing.T) {
 	long := "gh: " + strings.Repeat("x", 100)
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
+	expired, cancel2 := context.WithTimeout(context.Background(), 0)
+	defer cancel2()
 	for _, c := range []struct {
 		name string
 		ctx  context.Context
@@ -55,7 +57,8 @@ func TestFetchErr(t *testing.T) {
 		{"auth", context.Background(), fail("gh: HTTP 401: Bad credentials\nTry gh auth login"), "o/r", "gh: HTTP 401: Bad credentials"},
 		{"no repo", context.Background(), fail("x"), "", "no repo in front matter"},
 		{"bad json", context.Background(), &run.Fake{Fn: func(string, []string) ([]byte, error) { return []byte("{}"), nil }}, "o/r", "gh returned no state"},
-		{"timeout", cancelled, fail("signal: killed"), "o/r", "gh timed out after 15s"},
+		{"timeout", expired, fail("signal: killed"), "o/r", "gh timed out after 15s"},
+		{"cancelled", cancelled, fail("signal: killed"), "o/r", "gh fetch cancelled"},
 		{"long", context.Background(), fail(long), "o/r", long[:79] + "…"},
 	} {
 		got := Fetch(c.ctx, c.r, c.repo, "1")

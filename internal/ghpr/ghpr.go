@@ -4,6 +4,7 @@ package ghpr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -43,12 +44,12 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 	case limit <- struct{}{}:
 		defer func() { <-limit }()
 	case <-ctx.Done():
-		return unknown("gh timed out after " + timeout.String())
+		return unknown(ctxWhy(ctx))
 	}
 	out, err := r.Output(ctx, "gh", "pr", "view", pr, "-R", repo, "--json", "state,statusCheckRollup,reviewDecision")
 	if err != nil {
 		if ctx.Err() != nil {
-			return unknown("gh timed out after " + timeout.String())
+			return unknown(ctxWhy(ctx))
 		}
 		return unknown(firstLine(err.Error()))
 	}
@@ -93,6 +94,14 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 		p.Checks = "pass"
 	}
 	return p
+}
+
+// ctxWhy names why ctx ended: a deadline is a timeout, anything else a cancel (a quit or a newer fetch).
+func ctxWhy(ctx context.Context) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "gh timed out after " + timeout.String()
+	}
+	return "gh fetch cancelled"
 }
 
 // firstLine is the first line of s, trimmed and cut to 80 runes.

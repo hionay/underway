@@ -159,3 +159,28 @@ func TestHeaderNarrowCrumb(t *testing.T) {
 		}
 	}
 }
+
+// TestDetailShowsPRError: a failed fetch shows its reason under the detail view's PR line.
+func TestDetailShowsPRError(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "enter")
+	if m.detail == nil {
+		t.Fatal("detail did not open")
+	}
+	k1, k2 := ghpr.Key("o/r", "1"), ghpr.Key("o/r", "2")
+	m.states[k1] = ghpr.PR{State: "OPEN"}
+	for k, pr := range map[string]ghpr.PR{
+		k1: {State: ghpr.Unknown, Err: "gh timed out after 15s"},
+		k2: {State: ghpr.Unknown, Err: "gh: HTTP 401: Bad credentials"},
+	} {
+		tm, _ := m.Update(stateMsg{m.sgen, k, pr})
+		m = tm.(Model)
+	}
+	c := ansi.Strip(m.detail.GetContent())
+	for _, want := range []string{"#1 (last check failed: gh timed out after 15s)", "#2 ? gh: HTTP 401: Bad credentials"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("missing %q in:\n%s", want, c)
+		}
+	}
+}
