@@ -11,6 +11,7 @@ import (
 
 	"github.com/hionay/underway/internal/ghpr"
 	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/tag"
 )
 
 func TestRank(t *testing.T) {
@@ -23,7 +24,7 @@ func TestRank(t *testing.T) {
 		{Rel: "p/0e.md", Status: "draft", Touched: d(8)},
 	}
 	var got []string
-	for _, p := range rank(ps, nil, nil, nil, false) {
+	for _, p := range rank(ps, tag.Inputs{}, false) {
 		got = append(got, p.Rel)
 	}
 	if want := []string{"p/d.md", "p/c.md", "p/0e.md", "p/b.md", "p/a.md"}; !slices.Equal(got, want) {
@@ -252,7 +253,7 @@ func TestRankByProject(t *testing.T) {
 		{Rel: "a/z.md", Project: "a", Status: "active", Touched: d(2)},
 	}
 	var got []string
-	for _, p := range rank(ps, nil, nil, nil, true) {
+	for _, p := range rank(ps, tag.Inputs{}, true) {
 		got = append(got, p.Rel)
 	}
 	// b holds the newest plan; a and c tie on newest and go by name; status first inside a project.

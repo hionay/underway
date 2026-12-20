@@ -50,7 +50,7 @@ func setTheme(p palette) {
 	faint, green, red, yellow, cyan, magenta, blue = fg(p.dim), fg(p.green), fg(p.red), fg(p.yellow), fg(p.aqua), fg(p.violet), fg(p.blue)
 	strong, keyStyle = fg(p.fg).Bold(true), fg(p.blue).Bold(true)
 	needStyle = map[string]lipgloss.Style{
-		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "no log line": yellow, "close": green, "run": green,
+		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "hand over": yellow, "no log line": yellow, "close": green, "run": green,
 	}
 	statusStyle = map[string]lipgloss.Style{"active": green, "ready": cyan, plan.Invalid: red}
 	stateMark = map[string]string{"OPEN": green.Render("●"), "MERGED": magenta.Render("✓"), "CLOSED": red.Render("✕")}

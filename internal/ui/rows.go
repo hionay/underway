@@ -30,12 +30,12 @@ func section(status string) int {
 // rank returns ps sorted by status section, then plans that need you first, then most recently
 // touched, then Rel. byProject puts the plans in project groups first: projects with a plan
 // that needs you, then the most recently touched, then by name.
-func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]string, byProject bool) []plan.Plan {
+func rank(ps []plan.Plan, in tag.Inputs, byProject bool) []plan.Plan {
 	out := slices.Clone(ps)
 	needs := make(map[string]bool, len(out))
 	projNeeds, newest := map[string]bool{}, map[string]time.Time{}
 	for _, p := range out {
-		needs[p.Rel] = tag.Need(p, tag.Inputs{States: states, Status: status, Ended: ended}) != ""
+		needs[p.Rel] = tag.Need(p, in) != ""
 		projNeeds[p.Project] = projNeeds[p.Project] || needs[p.Rel]
 		if p.Touched.After(newest[p.Project]) {
 			newest[p.Project] = p.Touched
@@ -294,6 +294,9 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 		if _, _, ok := launch.PaneOf(x.panes, x.p); ok {
 			meta += "  " + cyan.Render("▶ pane")
 		}
+		if c := x.ctx(); c != "" {
+			meta += "  " + c
+		}
 		lines := []string{head, ansi.Truncate(meta, inner, "…")}
 		if dim {
 			for j, ln := range lines {
@@ -430,6 +433,9 @@ func fitWidth(items []list.Item) int {
 		if _, _, ok := launch.PaneOf(x.panes, x.p); ok {
 			meta += 2 + ansi.StringWidth("▶ pane")
 		}
+		if c := x.ctx(); c != "" {
+			meta += 2 + ansi.StringWidth(c)
+		}
 		w = max(w, max(head, meta)+6) // "│ ", the mark column and " │"
 	}
 	return w
@@ -456,4 +462,24 @@ func styleOf(status string) lipgloss.Style {
 		return st
 	}
 	return faint
+}
+
+// kTokens is a context size as "142k"; under a thousand it is the plain count.
+func kTokens(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	return fmt.Sprintf("%dk", n/1000)
+}
+
+// ctx is the row's context-size column: empty when no agent's size is known, yellow at or over the limit.
+func (i item) ctx() string {
+	n := i.tokens[i.p.Label()]
+	if n <= 0 {
+		return ""
+	}
+	if i.limit > 0 && n >= i.limit {
+		return yellow.Render(kTokens(n))
+	}
+	return faint.Render(kTokens(n))
 }

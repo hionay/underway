@@ -21,7 +21,11 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 
 ## Tags and PR marks
 
-Plans that need you come first, then the most recently touched. Drafts never get a tag. `agent asks` applies to ready and active plans. A plan that turns `agent asks`, `ci failed`, `changes requested`, `no log line` or `close` sends a terminal notification.
+Plans that need you come first, then the most recently touched. Drafts never get a tag. `agent asks` applies to ready and active plans; `hand over` to active ones. A plan that turns `agent asks`, `ci failed`, `changes requested`, `hand over`, `no log line` or `close` sends a terminal notification.
+
+## Context size
+
+Every few seconds underway reads the newest Claude transcript (`~/.claude/projects/<worktree path with every character outside letters, digits and `-` turned into `-`>/*.jsonl`) of each plan that has an open pane and an existing worktree. The size is the input, cache-creation and cache-read tokens of the last main-thread assistant turn, read from the last 512 KiB of the file. It shows as `142k` at the end of the row's second line and as `context 142k / 150k` in the detail view, yellow at or over `handover_tokens`. An active plan at or over it gets the `hand over` tag, which ranks below `changes requested` and above `no log line`. A negative value is an error. Only Claude agents are read.
 
 Open PRs also show `✗ci` / `…ci` and `changes` / `approved`. A PR written as `owner/repo#n` is looked up in that repo. If `gh` fails, the last known state stays. A `?` now carries gh's reason (`gh: HTTP 401: ...`, `gh: API rate limit exceeded`, a timeout): the header shows `PRs ? <reason>`, the detail view lists it under the PR line, and `ls --json` has it as `error`. With no failure, the header shows the age of a kept state.
 
@@ -54,6 +58,7 @@ Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d
 ```toml
 plans_dir = "~/plans"       # PLANS_DIR wins
 auto_run = 2                # start ready plans on their own; 0 is off
+handover_tokens = 150000    # context size that tags a plan "hand over"; 0 is off
 
 [[actions]]
 key = "t"

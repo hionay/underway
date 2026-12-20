@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,8 +13,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/launch"
 	"github.com/hionay/underway/internal/plan"
 	"github.com/hionay/underway/internal/run"
+	"github.com/hionay/underway/internal/tag"
+	"github.com/hionay/underway/internal/transcript"
 )
 
 // TestKeepStateOnFailure: a failed fetch keeps a known state and marks it kept; a good answer
@@ -126,7 +131,7 @@ func TestHeaderNeedsYou(t *testing.T) {
 	_, cfg := setup(t)
 	m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
 	it := func(status string) list.Item {
-		return item{plan.Plan{Rel: status + ".md", Status: status}, m.states, m.panes, m.status, m.ended, false}
+		return item{plan.Plan{Rel: status + ".md", Status: status}, m.states, m.panes, m.status, m.ended, false, nil, 0}
 	}
 	m.list.SetItems([]list.Item{it(plan.Invalid), it(plan.Invalid), it("draft")})
 	if got := ansi.Strip(m.header(100, "")); !strings.Contains(got, "2 need you · 3 plans") {
@@ -182,5 +187,83 @@ func TestDetailShowsPRError(t *testing.T) {
 		if !strings.Contains(c, want) {
 			t.Errorf("missing %q in:\n%s", want, c)
 		}
+	}
+}
+
+func TestContextSize(t *testing.T) {
+	_, cfg := setup(t)
+	cfg.HandoverTokens = 150000
+	m := loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "enter")
+	label := m.cur.Label()
+
+	tm, _ := m.Update(ctxMsg{tokens: map[string]int{label: 142000}})
+	m = tm.(Model)
+	if c := ansi.Strip(m.detail.GetContent()); !strings.Contains(c, "context 142k / 150k") {
+		t.Errorf("no context header in:\n%s", c)
+	}
+	if got := m.inputs().Tokens[label]; got != 142000 {
+		t.Errorf("tokens %d", got)
+	}
+	if got := (item{p: m.cur, tokens: m.tokens, limit: 150000}).need(); got == "hand over" {
+		t.Errorf("142k is under the limit, got %q", got)
+	}
+
+	tm, _ = m.Update(ctxMsg{tokens: map[string]int{label: 150000}})
+	m = tm.(Model)
+	it := item{p: m.cur, tokens: m.tokens, limit: 150000, status: map[string]string{label: "active"}}
+	if got := it.need(); got != "hand over" {
+		t.Errorf("at the limit: got %q, want hand over", got)
+	}
+	if got := ansi.Strip(it.ctx()); got != "150k" {
+		t.Errorf("row column %q", got)
+	}
+	if (item{p: m.cur}).ctx() != "" {
+		t.Error("a plan with no known size must have no column")
+	}
+
+	cfg.HandoverTokens = 0 // off: no refresh and no header limit
+	m.cfg = cfg
+	if m.ctxRefresh() != nil {
+		t.Error("ctxRefresh must do nothing when handover_tokens is 0")
+	}
+}
+
+func TestCtxRefreshReadsOpenPanes(t *testing.T) {
+	_, cfg := setup(t)
+	cfg.HandoverTokens = 150000
+	home, co := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	cfg.Projects = map[string]string{"alpha": co}
+	m := loaded(t, cfg, "alpha/active.md")
+	var p plan.Plan
+	for _, x := range m.plans {
+		if x.Rel == "alpha/active.md" {
+			p = x
+		}
+	}
+	wt := launch.Worktree(co, p.Slug)
+	// an empty answer still clears the size of a pane that just closed
+	if msg := m.ctxRefresh()().(ctxMsg); len(msg.tokens) != 0 {
+		t.Fatalf("no pane yet: got %v", msg.tokens)
+	}
+	m.panes[p.Label()] = "b1"
+	if msg := m.ctxRefresh()().(ctxMsg); len(msg.tokens) != 0 {
+		t.Fatalf("no worktree yet: got %v", msg.tokens)
+	}
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	proj := filepath.Join(home, ".claude", "projects", transcript.Escape(wt))
+	os.MkdirAll(proj, 0o755)
+	os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(`{"type":"assistant","message":{"usage":{"input_tokens":151000}}}`+"\n"), 0o644)
+	msg, ok := m.ctxRefresh()().(ctxMsg)
+	if !ok || msg.tokens[p.Label()] != 151000 {
+		t.Fatalf("got %#v", msg)
+	}
+	tm, _ := m.Update(msg)
+	m = tm.(Model)
+	if got := m.inputs(); tag.Need(p, tag.Inputs{States: got.States, Status: map[string]string{p.Project + "/" + p.Slug: "active"}, Tokens: got.Tokens, Limit: got.Limit}) != "hand over" && p.Status == "active" {
+		t.Error("an active plan over the limit must be tagged hand over")
 	}
 }

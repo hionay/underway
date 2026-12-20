@@ -33,6 +33,7 @@ import (
 	"github.com/hionay/underway/internal/plan"
 	"github.com/hionay/underway/internal/run"
 	"github.com/hionay/underway/internal/tag"
+	"github.com/hionay/underway/internal/transcript"
 )
 
 // pending is shown for a PR whose state has not arrived yet.
@@ -159,18 +160,86 @@ type tailMsg struct {
 // next continues a launch once the plan's checkout is known.
 type next func(m *Model, checkout string) tea.Cmd
 
+// ctxStamp is a transcript as last read.
+type ctxStamp struct {
+	path  string
+	mtime time.Time
+	n     int
+}
+
+// ctxMsg carries context sizes by plan label; a label missing from it has no known size now.
+type ctxMsg struct {
+	tokens map[string]int
+	seen   map[string]ctxStamp
+}
+
 type item struct {
 	p         plan.Plan
 	states    map[string]ghpr.PR
 	panes     map[string]string
 	status    map[string]string // every loaded plan's status by project/slug
 	ended     map[string]string
-	byProject bool // grouped by project, see item.group
+	byProject bool           // grouped by project, see item.group
+	tokens    map[string]int // context size of the agent in a plan's pane, by project/slug
+	limit     int            // tokens at which the size turns yellow; 0 is off
+}
+
+// inputs is what tag.Need reads beyond the plan itself.
+func (m *Model) inputs() tag.Inputs {
+	return tag.Inputs{States: m.states, Status: m.status, Ended: m.ended, Tokens: m.tokens, Limit: m.cfg.HandoverTokens}
+}
+
+// ctxRefresh reads the context size of each plan with an open pane and an existing worktree.
+// The transcript is read again only when its file or mtime changed.
+func (m *Model) ctxRefresh() tea.Cmd {
+	if m.cfg.HandoverTokens == 0 {
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	type job struct{ label, dir string }
+	var jobs []job
+	for _, p := range m.plans {
+		co := m.cfg.Projects[p.Project]
+		if _, _, ok := launch.PaneOf(m.panes, p); !ok || co == "" {
+			continue
+		}
+		if dir := launch.Worktree(co, p.Slug); dirExists(dir) {
+			jobs = append(jobs, job{p.Label(), dir})
+		}
+	}
+	prev := maps.Clone(m.ctxSeen) // the Cmd runs off the Update goroutine
+	return func() tea.Msg {
+		out, seen := map[string]int{}, map[string]ctxStamp{}
+		for _, j := range jobs {
+			path, mt := transcript.Latest(home, j.dir)
+			if path == "" {
+				continue
+			}
+			st := prev[j.dir]
+			if st.path != path || !st.mtime.Equal(mt) {
+				n, err := transcript.Read(path)
+				if err != nil {
+					continue
+				}
+				st = ctxStamp{path, mt, n}
+			}
+			seen[j.dir], out[j.label] = st, st.n
+		}
+		return ctxMsg{out, seen}
+	}
+}
+
+func dirExists(dir string) bool {
+	fi, err := os.Stat(dir)
+	return err == nil && fi.IsDir()
 }
 
 // need is the plan's tag, see tag.Need.
 func (i item) need() string {
-	return tag.Need(i.p, tag.Inputs{States: i.states, Status: i.status, Ended: i.ended})
+	return tag.Need(i.p, tag.Inputs{States: i.states, Status: i.status, Ended: i.ended, Tokens: i.tokens, Limit: i.limit})
 }
 
 // FilterValue starts with the title: the row highlights matches by rune index into it.
@@ -189,6 +258,8 @@ type Model struct {
 	states    map[string]ghpr.PR
 	seen      map[string]time.Time // PR key -> time of its last good answer
 	kept      map[string]bool      // PR keys showing their last good state after a failed fetch
+	tokens    map[string]int       // plan label -> context size of its pane's agent, see ctxRefresh
+	ctxSeen   map[string]ctxStamp  // worktree -> the transcript read last, so an unchanged one is not read again
 	prErr     map[string]string    // PR key -> why its last fetch failed; cleared on a good answer
 	panes     map[string]string    // pane ids by label, from the last load
 	live      map[string]string    // plan pane label -> the plan's LastLog when the pane was first seen
@@ -251,7 +322,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, tokens: map[string]int{}, ctxSeen: map[string]ctxStamp{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
 		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
@@ -386,7 +457,7 @@ func (m *Model) debrief(ids map[string]string) {
 }
 
 // alertTags are the needs worth a notification; "run" is your own doing and "fix front matter" is visible at once.
-var alertTags = map[string]bool{"agent asks": true, "ci failed": true, "changes requested": true, "no log line": true, "close": true}
+var alertTags = map[string]bool{"agent asks": true, "ci failed": true, "changes requested": true, "hand over": true, "no log line": true, "close": true}
 
 // notify sends one OSC 9 per plan whose tag changed into an alert tag. A plan's first tag is
 // a silent baseline, and so is any tag computed while a PR state is still unfetched, or the
@@ -401,7 +472,7 @@ func (m *Model) notify() tea.Cmd {
 		if slices.ContainsFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == ghpr.Unknown }) {
 			continue // a gh blip must not clear the tag, or the same failure alerts again on the next good poll
 		}
-		need := tag.Need(p, tag.Inputs{States: m.states, Status: m.status, Ended: m.ended})
+		need := tag.Need(p, m.inputs())
 		if old, seen := m.tags[p.Rel]; seen && need != old && alertTags[need] {
 			cmds = append(cmds, tea.Raw(ansi.Notify("underway: "+p.Project+"/"+p.Slug+": "+need)))
 		}
@@ -420,7 +491,7 @@ func (m *Model) setRows(force bool) tea.Cmd {
 // type a filter would be worse than a stale order. Forced, it still updates the rows'
 // contents in place then; unforced, it does nothing then or when the order is unchanged.
 func (m *Model) reorder(force bool) tea.Cmd {
-	rows := rank(m.plans, m.states, m.status, m.ended, m.byProject)
+	rows := rank(m.plans, m.inputs(), m.byProject)
 	cur := m.list.Items()
 	if m.list.FilterState() != list.Unfiltered {
 		if !force {
@@ -437,7 +508,7 @@ func (m *Model) reorder(force bool) tea.Cmd {
 		if same { // SetItems would blank the filtered rows until the new matches arrive
 			var cmd tea.Cmd
 			for i, it := range cur {
-				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status, m.ended, m.byProject}) // the last filter cmd sees every update
+				cmd = m.list.SetItem(i, item{byRel[it.(item).p.Rel], m.states, m.panes, m.status, m.ended, m.byProject, m.tokens, m.cfg.HandoverTokens}) // the last filter cmd sees every update
 			}
 			m.fit() // statuses may have changed under the filter
 			return cmd
@@ -449,7 +520,7 @@ func (m *Model) reorder(force bool) tea.Cmd {
 	items := make([]list.Item, len(rows))
 	idx := -1
 	for i, p := range rows {
-		items[i] = item{p, m.states, m.panes, m.status, m.ended, m.byProject}
+		items[i] = item{p, m.states, m.panes, m.status, m.ended, m.byProject, m.tokens, m.cfg.HandoverTokens}
 		if sel.p.Rel != "" && p.Rel == sel.p.Rel {
 			idx = i
 		}
@@ -545,8 +616,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			cmds = append(cmds, m.blocks(m.gen, true)) // a pane can close with no plan change
 		}
-		cmds = append(cmds, m.autoRun())
+		cmds = append(cmds, m.autoRun(), m.ctxRefresh())
 		return m, tea.Batch(cmds...)
+
+	case ctxMsg:
+		m.ctxSeen = msg.seen
+		if maps.Equal(m.tokens, msg.tokens) {
+			return m, nil
+		}
+		m.tokens = msg.tokens
+		m.renderDetail()
+		return m, m.setRows(true)
 
 	case autoMsg:
 		m.autoBusy = false
@@ -1229,6 +1309,17 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 		b.WriteString(faint.Render("PRs ") + prMarks(p, p.PRs, m.states) + "\n")
 		for _, l := range prErrLines(p, m.states, m.prErr) {
 			b.WriteString(l + "\n")
+		}
+	}
+	if n := m.tokens[p.Label()]; n > 0 {
+		c := faint
+		if lim := m.cfg.HandoverTokens; lim > 0 {
+			if n >= lim {
+				c = yellow
+			}
+			b.WriteString(faint.Render("context ") + c.Render(kTokens(n)+" / "+kTokens(lim)) + "\n")
+		} else {
+			b.WriteString(faint.Render("context ") + kTokens(n) + "\n")
 		}
 	}
 	if len(p.BlockedBy) > 0 {

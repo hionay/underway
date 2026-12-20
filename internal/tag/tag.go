@@ -15,6 +15,8 @@ type Inputs struct {
 	States map[string]ghpr.PR // PR states by ghpr.Key
 	Status map[string]string  // every loaded plan's status by project/slug
 	Ended  map[string]string  // last Log line of a plan whose pane ended, by project/slug
+	Tokens map[string]int     // context size of the agent in a plan's open pane, by project/slug
+	Limit  int                // Tokens at which an active plan needs a hand over; 0 is off
 }
 
 // Need says why p needs you, or "". Reasons are words, not keys: action keys are user config.
@@ -40,6 +42,8 @@ func Need(p plan.Plan, in Inputs) string {
 		return "ci failed"
 	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Review == "CHANGES_REQUESTED" }):
 		return "changes requested"
+	case p.Status == "active" && in.Limit > 0 && in.Tokens[p.Label()] >= in.Limit:
+		return "hand over"
 	case p.Status == "ready" || p.Status == "active":
 		if last, ok := in.Ended[p.Label()]; ok && last == p.LastLog() { // its pane ended and no Log line came since
 			return "no log line"
