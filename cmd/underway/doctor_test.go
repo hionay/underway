@@ -156,23 +156,29 @@ func TestDoctorTmuxOld(t *testing.T) {
 func TestDoctorProjectsAndPlansFolder(t *testing.T) {
 	plans := t.TempDir()
 	t.Setenv("PLANS_DIR", plans)
-	good, sub, file := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "f")
-	if err := os.Mkdir(filepath.Join(good, ".git"), 0o755); err != nil {
-		t.Fatal(err)
+	good, sub, wt, file := t.TempDir(), t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "f")
+	for _, d := range []string{good, wt} {
+		if err := os.Mkdir(filepath.Join(d, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(t.TempDir(), "gone")
 	cfg := filepath.Join(t.TempDir(), "config.toml")
-	body := fmt.Sprintf("[projects]\ngood = %q\nsub = %q\ngone = %q\nfile = %q\n", good, sub, missing, file)
+	body := fmt.Sprintf("[projects]\ngood = %q\nsub = %q\ngone = %q\nfile = %q\nwt = %q\n", good, sub, missing, file, wt)
 	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gitDir := map[string]string{good: filepath.Join(good, ".git"), sub: filepath.Join(good, ".git")} // sub is a subfolder of good's repo
+	gitDir := map[string]string{
+		good: filepath.Join(good, ".git"),
+		sub:  filepath.Join(good, ".git"), // a subfolder of good's repo, no .git of its own
+		wt:   filepath.Join(good, ".git"), // has a .git, but its common dir is another repo's: a linked worktree
+	}
 	notRepo := true
 	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
-		if name == "git" && len(args) > 1 && args[0] == "-C" {
+		if name == "git" && len(args) > 3 && args[0] == "-C" {
 			if args[2] == "rev-parse" && args[3] == "--is-inside-work-tree" {
 				if notRepo {
 					return nil, errors.New("not a git repository")
@@ -189,7 +195,7 @@ func TestDoctorProjectsAndPlansFolder(t *testing.T) {
 	if err == nil {
 		t.Fatalf("want failures:\n%s", got)
 	}
-	for _, want := range []string{"ok    project good\n", "FAIL  project sub:", "FAIL  project gone:", "FAIL  project file:", "fix the path in " + cfg, "ok    plans folder: not a git repo, close won't commit plan files"} {
+	for _, want := range []string{"ok    project good\n", "FAIL  project sub:", "FAIL  project gone:", "FAIL  project file:", "FAIL  project wt:", "fix the path in " + cfg, "ok    plans folder: not a git repo, close won't commit plan files"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}

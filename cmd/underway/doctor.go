@@ -86,7 +86,7 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 			case !fi.IsDir():
 				perr = errors.New(dir + " is not a folder")
 			case !gitx.IsMainCheckout(ctx, r, dir):
-				perr = errors.New(dir + " is not the top of a git checkout")
+				perr = errors.New(dir + " is not a main git checkout (a subfolder, a linked worktree or not a repo)")
 			}
 			report("project "+name, perr, "fix the path in "+cfgPath+" or remove the entry")
 		}
