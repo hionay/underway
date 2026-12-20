@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -100,7 +101,7 @@ func scan(f *os.File, size, win int64) (n int, whole bool, err error) {
 	if off > 0 {
 		lines = lines[1:] // the first line is cut at the boundary, or is the empty rest of the byte read early
 	}
-	for i := len(lines) - 1; i >= 0; i-- {
+	for _, line := range slices.Backward(lines) {
 		var v struct {
 			Type        string `json:"type"`
 			IsSidechain bool   `json:"isSidechain"`
@@ -112,7 +113,7 @@ func scan(f *os.File, size, win int64) (n int, whole bool, err error) {
 				} `json:"usage"`
 			} `json:"message"`
 		}
-		if json.Unmarshal(lines[i], &v) != nil || v.Type != "assistant" || v.IsSidechain {
+		if json.Unmarshal(line, &v) != nil || v.Type != "assistant" || v.IsSidechain {
 			continue
 		}
 		u := v.Message.Usage
