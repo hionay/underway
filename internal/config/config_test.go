@@ -181,3 +181,34 @@ func TestAutoRun(t *testing.T) {
 		t.Errorf("auto_run = -1: %v", err)
 	}
 }
+
+func TestHandoverTokens(t *testing.T) {
+	for _, tc := range []struct {
+		toml string
+		want int
+	}{
+		{"", 150000},
+		{"handover_tokens = 100000\n", 100000},
+		{"handover_tokens = 0\n", 0},
+	} {
+		path := filepath.Join(t.TempDir(), "c.toml")
+		os.WriteFile(path, []byte(tc.toml), 0o644)
+		c, err := Load(path)
+		if err != nil || c.HandoverTokens != tc.want {
+			t.Errorf("%q: err %v, want %d", tc.toml, err, tc.want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "c.toml")
+	os.WriteFile(path, []byte("handover_tokens = -1\n"), 0o644)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "handover_tokens") {
+		t.Errorf("-1: %v", err)
+	}
+	// a fresh file gets the default and a commented template line
+	fresh := filepath.Join(t.TempDir(), "n.toml")
+	if c, err := Load(fresh); err != nil || c.HandoverTokens != 150000 {
+		t.Errorf("fresh: %v %v", c, err)
+	}
+	if b, _ := os.ReadFile(fresh); !strings.Contains(string(b), "# handover_tokens = 150000") {
+		t.Errorf("template lacks handover_tokens:\n%s", b)
+	}
+}

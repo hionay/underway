@@ -69,6 +69,7 @@ Plans that need you come first, with a tag that says why:
 | `agent asks` | the last Log line is `- YYYY-MM-DD ASK: <question>` |
 | `ci failed` / `changes requested` | on an open PR |
 | `close` | active, and every PR is merged |
+| `hand over` | active, and its agent's context is at `handover_tokens` or more (default 150000) |
 | `no log line` | the agent's pane closed without writing to the Log |
 | `fix front matter` | the front matter is missing or invalid |
 

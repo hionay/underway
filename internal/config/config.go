@@ -67,8 +67,13 @@ type Config struct {
 	Actions  []Action          `toml:"actions"`
 	Agents   map[string]Agent  `toml:"agents"`
 	AutoRun  int               `toml:"auto_run"` // most plan panes auto-run fills; 0 is off
-	path     string
+	// HandoverTokens is the context size at which an active plan's agent should hand over; 0 is off.
+	HandoverTokens int `toml:"handover_tokens"`
+	path           string
 }
+
+// DefaultHandoverTokens is the context size where the row turns yellow and the plan is tagged "hand over".
+const DefaultHandoverTokens = 150000
 
 const initial = `# underway config. PLANS_DIR, when set, wins over plans_dir.
 # plans_dir = "~/plans"
@@ -76,6 +81,10 @@ const initial = `# underway config. PLANS_DIR, when set, wins over plans_dir.
 # Start ready plans whose blockers are done and that have no worktree yet, in panes,
 # while underway is open in Rex or tmux, up to this many plan panes. 0 is off.
 # auto_run = 2
+
+# Context size of an active plan's Claude at which its row turns yellow and the plan is
+# tagged "hand over". 0 is off.
+# handover_tokens = 150000
 
 # Project name = main checkout. The app fills this in the first time you launch for a project.
 [projects]
@@ -123,12 +132,15 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Config{path: path}
+	c := &Config{path: path, HandoverTokens: DefaultHandoverTokens}
 	if _, err := toml.Decode(string(b), c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if c.AutoRun < 0 {
 		return nil, fmt.Errorf("%s: auto_run must be 0 (off) or more", path)
+	}
+	if c.HandoverTokens < 0 {
+		return nil, fmt.Errorf("%s: handover_tokens must be 0 (off) or more", path)
 	}
 	if c.Projects == nil {
 		c.Projects = map[string]string{}

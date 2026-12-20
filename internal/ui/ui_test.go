@@ -23,6 +23,7 @@ import (
 	"github.com/hionay/underway/internal/ghpr"
 	"github.com/hionay/underway/internal/plan"
 	"github.com/hionay/underway/internal/run"
+	"github.com/hionay/underway/internal/tag"
 )
 
 const openPR = `{"state":"OPEN","statusCheckRollup":[],"reviewDecision":""}`
@@ -78,13 +79,13 @@ func TestFilterKeepsOrder(t *testing.T) {
 	for _, it := range m.list.Items() {
 		got = append(got, it.(item).p.Rel)
 	}
-	for _, p := range rank(m.plans, map[string]ghpr.PR{}, m.status, m.ended, false) { // the order before any PR state arrived
+	for _, p := range rank(m.plans, tag.Inputs{States: map[string]ghpr.PR{}, Status: m.status, Ended: m.ended}, false) { // the order before any PR state arrived
 		want = append(want, p.Rel)
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("order changed under the filter:\n got %v\nwant %v", got, want)
 	}
-	if moved := rank(m.plans, m.states, m.status, m.ended, false); len(moved) < 2 || moved[1].Rel != "alpha/active.md" {
+	if moved := rank(m.plans, m.inputs(), false); len(moved) < 2 || moved[1].Rel != "alpha/active.md" {
 		t.Errorf("control: with ci failed, alpha/active.md should rank second, got %v", moved[1].Rel)
 	}
 }
@@ -1087,7 +1088,7 @@ func TestGroupByProjectFiltered(t *testing.T) {
 	for _, it := range m.list.Items() {
 		got = append(got, it.(item).p.Rel)
 	}
-	for _, p := range rank(m.plans, m.states, m.status, m.ended, true) {
+	for _, p := range rank(m.plans, m.inputs(), true) {
 		want = append(want, p.Rel)
 	}
 	if !slices.Equal(got, want) {

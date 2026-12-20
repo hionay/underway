@@ -83,3 +83,30 @@ func withLog(p plan.Plan, log string) plan.Plan {
 	p.Body = "## Log\n" + log + "\n"
 	return p
 }
+
+func TestNeedHandOver(t *testing.T) {
+	active := plan.Plan{Project: "proj", Slug: "s", Status: "active", Repo: "o/r", PRs: []string{"1"}}
+	for _, c := range []struct {
+		name   string
+		p      plan.Plan
+		tokens int
+		limit  int
+		states map[string]ghpr.PR
+		ended  map[string]string
+		want   string
+	}{
+		{"under", active, 149999, 150000, nil, nil, ""},
+		{"at the limit", active, 150000, 150000, nil, nil, "hand over"},
+		{"over", active, 200000, 150000, nil, nil, "hand over"},
+		{"limit off", active, 900000, 0, nil, nil, ""},
+		{"ready", func() plan.Plan { p := active; p.Status = "ready"; return p }(), 200000, 150000, nil, nil, "run"},
+		{"draft", func() plan.Plan { p := active; p.Status = "draft"; return p }(), 200000, 150000, nil, nil, ""},
+		{"changes requested first", active, 200000, 150000, map[string]ghpr.PR{ghpr.Key("o/r", "1"): {State: "OPEN", Review: "CHANGES_REQUESTED"}}, nil, "changes requested"},
+		{"before no log line", active, 200000, 150000, nil, map[string]string{"proj/s": ""}, "hand over"},
+	} {
+		in := Inputs{States: c.states, Ended: c.ended, Tokens: map[string]int{"proj/s": c.tokens}, Limit: c.limit}
+		if got := Need(c.p, in); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
