@@ -199,7 +199,10 @@ func (m *Model) ctxRefresh() tea.Cmd {
 	if err != nil {
 		return nil
 	}
-	type job struct{ label, dir string }
+	type job struct {
+		label, dir string
+		after      time.Time
+	}
 	var jobs []job
 	for _, p := range m.plans {
 		co := m.cfg.Projects[p.Project]
@@ -207,7 +210,7 @@ func (m *Model) ctxRefresh() tea.Cmd {
 			continue
 		}
 		if dir := launch.Worktree(co, p.Slug); dirExists(dir) {
-			jobs = append(jobs, job{p.Label(), dir})
+			jobs = append(jobs, job{p.Label(), dir, m.ctxAfter[p.Label()]})
 		}
 	}
 	prev := maps.Clone(m.ctxSeen) // the Cmd runs off the Update goroutine
@@ -215,7 +218,7 @@ func (m *Model) ctxRefresh() tea.Cmd {
 		out, seen := map[string]int{}, map[string]ctxStamp{}
 		for _, j := range jobs {
 			path, mt := transcript.Latest(home, j.dir)
-			if path == "" {
+			if path == "" || mt.Before(j.after) {
 				continue
 			}
 			st := prev[j.dir]
@@ -258,6 +261,7 @@ type Model struct {
 	states    map[string]ghpr.PR
 	seen      map[string]time.Time // PR key -> time of its last good answer
 	kept      map[string]bool      // PR keys showing their last good state after a failed fetch
+	ctxAfter  map[string]time.Time // plan label -> when its handover finished: older transcripts are the old session's
 	ctxLoaded bool                 // the first ctxMsg has arrived; until then no size is known, which is not "no hand over"
 	tokens    map[string]int       // plan label -> context size of its pane's agent, see ctxRefresh
 	ctxSeen   map[string]ctxStamp  // worktree -> the transcript read last, so an unchanged one is not read again
@@ -323,7 +327,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, tokens: map[string]int{}, ctxSeen: map[string]ctxStamp{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, tokens: map[string]int{}, ctxSeen: map[string]ctxStamp{}, ctxAfter: map[string]time.Time{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
 		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
@@ -728,6 +732,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case handMsg:
 		delete(m.handing, msg.label)
+		if msg.done.err == nil { // the old session's transcript is the newest until the new one writes
+			m.ctxAfter[msg.label] = time.Now()
+			delete(m.tokens, msg.label)
+		}
 		return m.Update(msg.done)
 
 	case stepMsg:

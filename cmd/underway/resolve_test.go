@@ -31,6 +31,7 @@ func TestResolve(t *testing.T) {
 		"q/x.md":    draftPlan,
 		"q/gone.md": "---\nstatus: done\n---\n# G\n",
 	})
+	outside := filepath.Join(mkPlans(t, map[string]string{"other/o.md": draftPlan}), "other", "o.md")
 	for _, c := range []struct {
 		arg, rel, err string
 	}{
@@ -42,6 +43,9 @@ func TestResolve(t *testing.T) {
 		{"nope", "", "no plan nope"},
 		{"p/nope", "", "no plan p/nope"},
 		{"../x", "", "no plan"},
+		{filepath.Join(root, "p", "typo.md"), "", "no plan file"},
+		{"./p/typo.md", "", "no plan file"},
+		{outside, "", "outside the plans folder"},
 	} {
 		got, err := resolve(root, c.arg)
 		if c.err != "" {

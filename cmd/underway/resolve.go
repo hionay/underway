@@ -13,12 +13,23 @@ import (
 // else a bare slug matched across projects (done and dropped included).
 func resolve(root, arg string) (plan.Plan, error) {
 	if strings.HasSuffix(arg, ".md") {
-		if fi, err := os.Stat(arg); err == nil && !fi.IsDir() {
+		fi, err := os.Stat(arg)
+		if err == nil && !fi.IsDir() {
 			abs, err := filepath.Abs(arg)
 			if err != nil {
 				return plan.Plan{}, err
 			}
+			absRoot, err := filepath.Abs(root)
+			if err != nil {
+				return plan.Plan{}, err
+			}
+			if rel, err := filepath.Rel(absRoot, abs); err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+				return plan.Plan{}, fmt.Errorf("%s is outside the plans folder %s", arg, root)
+			}
 			return plan.Load(root, abs)
+		}
+		if filepath.IsAbs(arg) || strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "../") || strings.HasPrefix(arg, "~") {
+			return plan.Plan{}, fmt.Errorf("no plan file %s", arg) // a path, not project/slug
 		}
 	}
 	if project, slug, ok := strings.Cut(arg, "/"); ok && project != "" && slug != "" && !strings.ContainsAny(slug, "/*?[") && !strings.ContainsAny(project, "*?[\\") {

@@ -84,17 +84,21 @@ func TestTokensNewestFile(t *testing.T) {
 	}
 }
 
-// A line that starts before the 512 KiB window must be dropped, not parsed from its middle.
-func TestTokensBoundary(t *testing.T) {
+// A last line longer than the 512 KiB window must not hide the turn before it: the window grows.
+func TestTokensLongLastLine(t *testing.T) {
 	const dir = "/w/b"
 	good := `{"type":"assistant","message":{"usage":{"input_tokens":3}}}` + "\n"
-	cut := `{"type":"assistant","message":{"usage":{"input_tokens":99}},"pad":"` + strings.Repeat("x", 600<<10) + `"}` + "\n"
-	home := session(t, dir, map[string][]byte{"a.jsonl": []byte(good + cut)}, nil)
-	// the last line is longer than the window, so only its tail is read: it must be dropped,
-	// leaving nothing in the window to parse
-	if n, _, err := Tokens(home, dir); n != 0 || err != nil {
-		t.Errorf("got %d %v, want 0 (partial line dropped)", n, err)
+	big := func(n int) string { return `{"type":"user","pad":"` + strings.Repeat("x", n) + `"}` + "\n" }
+	home := session(t, dir, map[string][]byte{"a.jsonl": []byte(good + big(600<<10))}, nil)
+	if n, _, err := Tokens(home, dir); n != 3 || err != nil {
+		t.Errorf("600 KiB last line: got %d %v, want 3", n, err)
 	}
+	home = session(t, dir, map[string][]byte{"a.jsonl": []byte(good + big(maxTail+1<<20))}, nil)
+	if n, _, err := Tokens(home, dir); n != 0 || err != nil {
+		t.Errorf("past the cap: got %d %v, want 0 (unknown)", n, err)
+	}
+	// a partial line at the window's start is never parsed as a turn
+	cut := `{"type":"assistant","message":{"usage":{"input_tokens":99}},"pad":"` + strings.Repeat("x", 600<<10) + `"}` + "\n"
 	short := `{"type":"assistant","message":{"usage":{"input_tokens":4}}}` + "\n"
 	home = session(t, dir, map[string][]byte{"a.jsonl": []byte(cut + short)}, nil)
 	if n, _, err := Tokens(home, dir); n != 4 || err != nil {
