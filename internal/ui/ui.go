@@ -258,6 +258,7 @@ type Model struct {
 	states    map[string]ghpr.PR
 	seen      map[string]time.Time // PR key -> time of its last good answer
 	kept      map[string]bool      // PR keys showing their last good state after a failed fetch
+	ctxLoaded bool                 // the first ctxMsg has arrived; until then no size is known, which is not "no hand over"
 	tokens    map[string]int       // plan label -> context size of its pane's agent, see ctxRefresh
 	ctxSeen   map[string]ctxStamp  // worktree -> the transcript read last, so an unchanged one is not read again
 	prErr     map[string]string    // PR key -> why its last fetch failed; cleared on a good answer
@@ -621,10 +622,19 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ctxMsg:
 		m.ctxSeen = msg.seen
-		if maps.Equal(m.tokens, msg.tokens) {
+		first := !m.ctxLoaded
+		m.ctxLoaded = true
+		if !first && maps.Equal(m.tokens, msg.tokens) {
 			return m, nil
 		}
 		m.tokens = msg.tokens
+		if first { // the sizes read at startup are a silent baseline, like PR states
+			for _, p := range m.plans {
+				if _, seen := m.tags[p.Rel]; seen {
+					m.tags[p.Rel] = tag.Need(p, m.inputs())
+				}
+			}
+		}
 		m.renderDetail()
 		return m, m.setRows(true)
 

@@ -101,3 +101,29 @@ func TestTokensBoundary(t *testing.T) {
 		t.Errorf("got %d %v, want 4 (last whole line)", n, err)
 	}
 }
+
+// A synthetic turn (usage all zero) after the real one must not hide the size.
+func TestTokensSkipsSynthetic(t *testing.T) {
+	const dir = "/w/syn"
+	real := `{"type":"assistant","message":{"usage":{"input_tokens":1,"cache_read_input_tokens":155000}}}` + "\n"
+	syn := `{"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0}}}` + "\n"
+	home := session(t, dir, map[string][]byte{"a.jsonl": []byte(real + syn)}, nil)
+	if n, _, err := Tokens(home, dir); n != 155001 || err != nil {
+		t.Errorf("got %d %v, want 155001", n, err)
+	}
+}
+
+// A line that starts exactly at the window start is whole and must be read.
+func TestTokensLineAtWindowStart(t *testing.T) {
+	const dir = "/w/edge"
+	last := `{"type":"assistant","message":{"usage":{"input_tokens":8}}}` + "\n"
+	pad := `{"type":"user","pad":"` + strings.Repeat("x", tail-len(last)-len(`{"type":"user","pad":""}`)-1) + `"}` + "\n"
+	body := []byte("{\"type\":\"user\"}\n" + pad + last)
+	if got := len(pad) + len(last); got != tail {
+		t.Fatalf("setup: window is %d bytes, want %d", got, tail)
+	}
+	home := session(t, dir, map[string][]byte{"a.jsonl": body}, nil)
+	if n, _, err := Tokens(home, dir); n != 8 || err != nil {
+		t.Errorf("got %d %v, want 8", n, err)
+	}
+}

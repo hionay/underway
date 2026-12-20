@@ -70,6 +70,9 @@ func fromFile(path string) (int, error) {
 		return 0, err
 	}
 	off := max(fi.Size()-tail, 0)
+	if off > 0 {
+		off-- // one byte early, so a line that starts exactly at the window is whole
+	}
 	if _, err := f.Seek(off, io.SeekStart); err != nil {
 		return 0, err
 	}
@@ -79,7 +82,7 @@ func fromFile(path string) (int, error) {
 	}
 	lines := bytes.Split(b, []byte("\n"))
 	if off > 0 {
-		lines = lines[1:] // the first line is cut at the boundary
+		lines = lines[1:] // the first line is cut at the boundary, or is the empty rest of the byte read early
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		var v struct {
@@ -97,7 +100,9 @@ func fromFile(path string) (int, error) {
 			continue
 		}
 		u := v.Message.Usage
-		return u.In + u.Create + u.Read, nil
+		if n := u.In + u.Create + u.Read; n > 0 { // synthetic turns (an interrupt, an API error) carry no usage
+			return n, nil
+		}
 	}
 	return 0, nil
 }

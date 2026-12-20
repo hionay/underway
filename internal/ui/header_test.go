@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -266,4 +267,52 @@ func TestCtxRefreshReadsOpenPanes(t *testing.T) {
 	if got := m.inputs(); tag.Need(p, tag.Inputs{States: got.States, Status: map[string]string{p.Project + "/" + p.Slug: "active"}, Tokens: got.Tokens, Limit: got.Limit}) != "hand over" && p.Status == "active" {
 		t.Error("an active plan over the limit must be tagged hand over")
 	}
+}
+
+// The sizes read at startup are a baseline: an agent already over the limit must not alert,
+// one that crosses the limit later must.
+func TestContextBaselineIsSilent(t *testing.T) {
+	_, cfg := setup(t)
+	cfg.HandoverTokens = 150000
+	m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	m.plans = []plan.Plan{{Rel: "alpha/a.md", Project: "alpha", Slug: "a", Status: "active"}}
+	m.status = map[string]string{"alpha/a": "active"}
+	m.notify() // the first tag, with no size known yet
+	alerts := func(tokens int) bool {
+		t.Helper()
+		tm, cmd := m.Update(ctxMsg{tokens: map[string]int{"alpha/a": tokens}})
+		m = tm.(Model)
+		return cmd != nil && strings.Contains(fmt.Sprint(drain(cmd)), "hand over")
+	}
+	if alerts(200000) {
+		t.Error("alert for a size read at startup")
+	}
+	if got := m.tags["alpha/a.md"]; got != "hand over" {
+		t.Errorf("baseline tag %q, want hand over", got)
+	}
+	alerts(1000)
+	if !alerts(160000) {
+		t.Error("no alert when a later read crosses the limit")
+	}
+}
+
+// drain runs cmd and any batch inside it, returning the messages.
+func drain(cmd tea.Cmd) []tea.Msg {
+	var out []tea.Msg
+	var walk func(tea.Cmd)
+	walk = func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		switch v := c().(type) {
+		case tea.BatchMsg:
+			for _, x := range v {
+				walk(x)
+			}
+		default:
+			out = append(out, v)
+		}
+	}
+	walk(cmd)
+	return out
 }
