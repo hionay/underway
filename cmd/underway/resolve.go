@@ -23,10 +23,13 @@ func resolve(root, arg string) (plan.Plan, error) {
 			if err != nil {
 				return plan.Plan{}, err
 			}
-			if rel, err := filepath.Rel(absRoot, abs); err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			// compared with symlinks resolved (/var vs /private/var, a symlinked plans folder);
+			// Load gets the path under root, the way it lists plans
+			rel, err := filepath.Rel(realPath(absRoot), realPath(abs))
+			if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
 				return plan.Plan{}, fmt.Errorf("%s is outside the plans folder %s", arg, root)
 			}
-			return plan.Load(root, abs)
+			return plan.Load(root, filepath.Join(absRoot, rel))
 		}
 		if filepath.IsAbs(arg) || strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "../") || strings.HasPrefix(arg, "~") {
 			return plan.Plan{}, fmt.Errorf("no plan file %s", arg) // a path, not project/slug
@@ -58,4 +61,12 @@ func resolve(root, arg string) (plan.Plan, error) {
 		names = append(names, rel)
 	}
 	return plan.Plan{}, fmt.Errorf("%s is ambiguous: %s", arg, strings.Join(names, ", "))
+}
+
+// realPath resolves symlinks in p, or returns p when it can't.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }

@@ -233,6 +233,7 @@ func TestDoctorSelfCheck(t *testing.T) {
 	}{
 		{"new build: usage error only", errors.New(`underway: usage: underway log <plan> <text...>`), ""},
 		{"old build", errors.New(`underway: unknown command "log"`), `has no "log" command`},
+		{"cannot start", &exec.Error{Name: "underway", Err: os.ErrPermission}, "can't run the underway on PATH"},
 		{"missing", &exec.Error{Name: "underway", Err: exec.ErrNotFound}, "underway is not on PATH"},
 	} {
 		r := &run.Fake{Fn: func(name string, _ []string) ([]byte, error) {

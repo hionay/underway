@@ -157,6 +157,10 @@ func selfCheck(ctx context.Context, r run.Runner) error {
 		if errors.Is(err, exec.ErrNotFound) {
 			return errors.New("underway is not on PATH")
 		}
+		var se *exec.Error
+		if errors.As(err, &se) {
+			return fmt.Errorf("can't run the underway on PATH: %w", err)
+		}
 	}
 	return nil
 }

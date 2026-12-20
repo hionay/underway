@@ -24,6 +24,20 @@ func mkPlans(t *testing.T, files map[string]string) string {
 
 const draftPlan = "---\nstatus: draft\n---\n# T\n\n## Log\n- 2026-01-01 Captured.\n"
 
+// A symlinked plans folder: the real path of a plan inside it still resolves.
+func TestResolveSymlinkedRoot(t *testing.T) {
+	real := mkPlans(t, map[string]string{"p/x.md": draftPlan})
+	link := filepath.Join(t.TempDir(), "plans")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range []string{filepath.Join(real, "p", "x.md"), filepath.Join(link, "p", "x.md")} {
+		if got, err := resolve(link, arg); err != nil || got.Rel != "p/x.md" {
+			t.Errorf("%s: %q, %v", arg, got.Rel, err)
+		}
+	}
+}
+
 func TestResolve(t *testing.T) {
 	root := mkPlans(t, map[string]string{
 		"p/x.md":    draftPlan,
