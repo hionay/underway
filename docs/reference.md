@@ -93,12 +93,20 @@ Under another agent, actions without a prompt for it are refused. `g` runs the p
 ## Commands
 
 ```sh
-underway ls [project] [-a]       # one line per plan with PR states; -a adds done and dropped
+underway ls [project] [-a] [--json]  # one line per plan with PR states and what needs you; -a adds done and dropped
+underway log <plan> <text...>    # add a dated line to the plan's Log
+underway status <plan> <status>  # set draft or active; ready, done and dropped are refused
 underway new <slug> [title...]   # create a draft, print its path
 underway install-skills [-f]     # install or update the skills
 underway doctor                  # check git, gh, claude, Rex or tmux, the skills and the config; exits 1 on a failure
-underway version                 # print the version
+underway version                 # print the version (also -v and --version)
 ```
+
+`ls` ends a line with `  <- <tag>` when the plan needs you, using the TUI's tags. It can't see panes, so `no log line` never shows there. Any other flag is an error.
+
+`ls --json` prints one array sorted by `rel`, `[]` when empty. Each plan has `project`, `slug`, `path` (absolute), `rel`, `status`, `repo`, `blocked_by`, `prs` (`pr`, `state`, `checks`, `review`), `need` and `last_log`.
+
+`<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug (done and dropped plans included; an ambiguous slug lists the matches). `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there.
 
 The TUI also checks for missing skills at startup and shows `skills missing: underway install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
 

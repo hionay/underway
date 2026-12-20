@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -22,7 +23,12 @@ var version string
 
 const usage = `usage:
   underway                      start the TUI
-  underway ls [project] [-a]    list plans with their PR states; -a adds done and dropped
+  underway ls [project] [-a] [--json]
+                                list plans with their PR states and what needs you; -a adds done
+                                and dropped, --json prints one array for scripts
+  underway log <plan> <text...> add a dated line to the plan's Log
+  underway status <plan> draft|active
+                                set the status; ready, done and dropped are yours, in the TUI
   underway new <slug> [title]   create a draft plan and print its path
   underway install-skills [-f]  install the Claude skills underway's actions call
   underway doctor               check git, gh, claude, Rex or tmux, the skills and the config
@@ -58,6 +64,10 @@ func mainErr(args []string) error {
 	switch args[0] {
 	case "ls":
 		return ls(context.Background(), os.Stdout, r, root, args[1:])
+	case "log":
+		return logCmd(root, args[1:], time.Now())
+	case "status":
+		return statusCmd(root, args[1:])
 	case "new":
 		return newPlan(context.Background(), os.Stdout, r, root, args[1:])
 	case "install-skills":

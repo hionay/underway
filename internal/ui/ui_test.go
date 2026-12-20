@@ -606,7 +606,7 @@ func TestDebrief(t *testing.T) {
 		t.Helper()
 		for _, it := range m.list.Items() {
 			if i := it.(item); i.p.Rel == "alpha/active.md" {
-				return need(i.p, i.states, i.status, i.ended)
+				return i.need()
 			}
 		}
 		t.Fatal("no alpha/active row")

@@ -122,7 +122,7 @@ func (m Model) header(w int, crumb string) string {
 		n, all := len(m.list.VisibleItems()), len(m.list.Items())
 		c := 0
 		for _, it := range m.list.Items() {
-			if x := it.(item); need(x.p, x.states, x.status, x.ended) != "" {
+			if x := it.(item); x.need() != "" {
 				c++
 			}
 		}

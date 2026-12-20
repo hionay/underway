@@ -15,9 +15,9 @@ Implement the plan `$ARGUMENTS`. underway started you in the plan's own git work
    If the plan says to push to the default branch instead of opening PRs, push from the worktree with `git push origin HEAD:<default branch>` (rebase onto it first if it moved), so the branch tip is the pushed commit.
    If a PR needs an earlier one merged first, open the earlier one, add a Log line saying the next PR waits for that merge, and stop. The next session continues after the merge.
 4. **Keep the plan current.** In the plan file, change only the front matter and `## Log`. Log lines always go at the end of `## Log`; underway reads only the last one.
-   - Opening a PR: add its number to `prs` (`owner/repo#n` for a PR in another repo) and set `status: active`. Pushing to the default branch with no PR: set `status: active`.
-   - Before you stop, for any reason: add one line `- YYYY-MM-DD <what changed and what is left>` to `## Log`. underway continues from that line next time and flags a closed pane without one.
-   - Stuck on a decision only the user can make: add `- YYYY-MM-DD ASK: <question>` to `## Log` and stop. After they answer, add a Log line with the answer before going on.
+   - Opening a PR: add its number to `prs` (`owner/repo#n` for a PR in another repo), then run `underway status <plan path> active`. Pushing to the default branch with no PR: run `underway status <plan path> active`.
+   - Before you stop, for any reason: run `underway log <plan path> "<what changed and what is left>"`, which adds the dated line to `## Log`. underway continues from that line next time and flags a closed pane without one.
+   - Stuck on a decision only the user can make: run `underway log <plan path> "ASK: <question>"` and stop. After they answer, log a line with the answer before going on.
    - Never set `ready`, `done` or `dropped`. Those are the user's.
 5. **Stop** once every PR is open, or the work is pushed to the default branch, with a Log line saying so. With PRs open, underway's `s` then starts `/steward` in this session to watch CI and review.
 
