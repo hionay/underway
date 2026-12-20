@@ -79,7 +79,7 @@ func TestLsJSON(t *testing.T) {
 	if len(a.PRs) != 2 || a.PRs[0] != (lsPR{PR: "1", State: "MERGED"}) {
 		t.Errorf("prs %+v", a.PRs)
 	}
-	if strings.Count(b.String(), `"error"`) != 1 { // only the failing PR has one
+	if strings.Count(b.String(), `"error"`) != 2 { // only the two failing PRs have one
 		t.Errorf("error field count in:\n%s", b.String())
 	}
 	var listrepo lsPlan
