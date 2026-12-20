@@ -294,3 +294,22 @@ func TestSectionLabelFits(t *testing.T) {
 		t.Errorf("label %q", got)
 	}
 }
+
+func TestPRErrLines(t *testing.T) {
+	p := plan.Plan{Repo: "o/r", PRs: []string{"1", "2", "3", "x/y#4"}}
+	states := map[string]ghpr.PR{
+		ghpr.Key("o/r", "1"):     {State: "OPEN"},
+		ghpr.Key("o/r", "2"):     {State: ghpr.Unknown},
+		ghpr.Key("o/r", "3"):     {State: "MERGED"},
+		ghpr.Key("o/r", "x/y#4"): {State: ghpr.Unknown},
+	}
+	errs := map[string]string{ghpr.Key("o/r", "1"): "gh timed out after 15s", ghpr.Key("o/r", "2"): "gh: HTTP 401", ghpr.Key("o/r", "x/y#4"): ""}
+	var got []string
+	for _, l := range prErrLines(p, states, errs) {
+		got = append(got, ansi.Strip(l))
+	}
+	want := []string{"#1 (last check failed: gh timed out after 15s)", "#2 ? gh: HTTP 401", "x/y#4 ? unknown error"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -27,8 +27,11 @@ func TestKeepStateOnFailure(t *testing.T) {
 		tm, _ := m.Update(stateMsg{m.sgen, k, pr})
 		m = tm.(Model)
 	}
-	answer(known, ghpr.PR{State: ghpr.Unknown})
-	answer(fresh, ghpr.PR{State: ghpr.Unknown})
+	answer(known, ghpr.PR{State: ghpr.Unknown, Err: "gh: HTTP 401"})
+	answer(fresh, ghpr.PR{State: ghpr.Unknown, Err: "gh timed out after 15s"})
+	if m.prErr[known] != "gh: HTTP 401" || m.prErr[fresh] != "gh timed out after 15s" {
+		t.Errorf("prErr after failure: %v", m.prErr)
+	}
 	if got := m.states[known]; got.State != "OPEN" || got.Checks != "fail" || !m.kept[known] {
 		t.Errorf("known after failure: %+v kept=%v", got, m.kept[known])
 	}
@@ -36,6 +39,9 @@ func TestKeepStateOnFailure(t *testing.T) {
 		t.Errorf("fresh after failure: %+v kept=%v", m.states[fresh], m.kept[fresh])
 	}
 	answer(known, ghpr.PR{State: "MERGED"})
+	if _, ok := m.prErr[known]; ok {
+		t.Error("a good answer kept the error")
+	}
 	if m.states[known].State != "MERGED" || m.kept[known] || m.seen[known].IsZero() {
 		t.Errorf("known after a good answer: %+v kept=%v seen=%v", m.states[known], m.kept[known], m.seen[known])
 	}
@@ -94,16 +100,22 @@ func TestPRStatus(t *testing.T) {
 		states map[string]ghpr.PR
 		seen   map[string]time.Time
 		kept   map[string]bool
+		errs   map[string]string
 		want   string
 	}{
-		{"loading", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: pending}}, nil, nil, "PRs 1/2"},
-		{"loading wins", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: pending}}, map[string]time.Time{"a": now.Add(-8 * time.Minute)}, map[string]bool{"a": true}, "PRs 1/2"},
-		{"stale", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, map[string]time.Time{"a": now.Add(-8 * time.Minute), "b": now.Add(-3 * time.Minute)}, map[string]bool{"a": true, "b": true}, "PRs 8m old"},
-		{"under 2m", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, map[string]time.Time{"a": now.Add(-90 * time.Second)}, map[string]bool{"a": true}, ""},
-		{"hours", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, map[string]time.Time{"a": now.Add(-130 * time.Minute)}, map[string]bool{"a": true}, "PRs 2h old"},
-		{"current", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: ghpr.Unknown}}, nil, nil, ""},
+		{"loading", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: pending}}, nil, nil, nil, "PRs 1/2"},
+		{"loading wins", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: pending}}, map[string]time.Time{"a": now.Add(-8 * time.Minute)}, map[string]bool{"a": true}, nil, "PRs 1/2"},
+		{"stale", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, map[string]time.Time{"a": now.Add(-8 * time.Minute), "b": now.Add(-3 * time.Minute)}, map[string]bool{"a": true, "b": true}, nil, "PRs 8m old"},
+		{"under 2m", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, map[string]time.Time{"a": now.Add(-90 * time.Second)}, map[string]bool{"a": true}, nil, ""},
+		{"hours", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, map[string]time.Time{"a": now.Add(-130 * time.Minute)}, map[string]bool{"a": true}, nil, "PRs 2h old"},
+		{"current", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: ghpr.Unknown}}, nil, nil, nil, ""},
+		{"unknown with why", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: ghpr.Unknown}}, nil, nil, map[string]string{"b": "gh: HTTP 401"}, "PRs ? gh: HTTP 401"},
+		{"kept with why beats age", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, map[string]time.Time{"a": now.Add(-8 * time.Minute)}, map[string]bool{"a": true}, map[string]string{"a": "gh timed out after 15s"}, "PRs ? gh timed out after 15s"},
+		{"first key's why", map[string]ghpr.PR{"a": {State: ghpr.Unknown}, "b": {State: ghpr.Unknown}}, nil, nil, map[string]string{"a": "one", "b": "two"}, "PRs ? one"},
+		{"loading beats why", map[string]ghpr.PR{"a": {State: ghpr.Unknown}, "b": {State: pending}}, nil, nil, map[string]string{"a": "one"}, "PRs 1/2"},
+		{"stale why of a good state ignored", map[string]ghpr.PR{"a": {State: "OPEN"}, "b": {State: "OPEN"}}, nil, nil, map[string]string{"a": "old"}, ""},
 	} {
-		if got := prStatus(keys, c.states, c.seen, c.kept, now); got != c.want {
+		if got := prStatus(keys, c.states, c.seen, c.kept, c.errs, now); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -144,6 +156,31 @@ func TestHeaderNarrowCrumb(t *testing.T) {
 	for _, w := range []int{5, 8, 20} {
 		if got := ansi.StringWidth(m.header(w, "by project")); got > w {
 			t.Errorf("width %d: header is %d wide", w, got)
+		}
+	}
+}
+
+// TestDetailShowsPRError: a failed fetch shows its reason under the detail view's PR line.
+func TestDetailShowsPRError(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "enter")
+	if m.detail == nil {
+		t.Fatal("detail did not open")
+	}
+	k1, k2 := ghpr.Key("o/r", "1"), ghpr.Key("o/r", "2")
+	m.states[k1] = ghpr.PR{State: "OPEN"}
+	for k, pr := range map[string]ghpr.PR{
+		k1: {State: ghpr.Unknown, Err: "gh timed out after 15s"},
+		k2: {State: ghpr.Unknown, Err: "gh: HTTP 401: Bad credentials"},
+	} {
+		tm, _ := m.Update(stateMsg{m.sgen, k, pr})
+		m = tm.(Model)
+	}
+	c := ansi.Strip(m.detail.GetContent())
+	for _, want := range []string{"#1 (last check failed: gh timed out after 15s)", "#2 ? gh: HTTP 401: Bad credentials"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("missing %q in:\n%s", want, c)
 		}
 	}
 }

@@ -4,6 +4,7 @@ package ghpr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ type PR struct {
 	State  string // OPEN, MERGED, CLOSED or Unknown
 	Checks string // fail, pending, pass, or "" when there are no checks
 	Review string // gh's reviewDecision verbatim
+	Err    string // why State is Unknown: gh's first error line, or underway's own words
 }
 
 // Fetch returns the PR's state, checks summary and review decision.
@@ -32,9 +34,9 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 	if i := strings.LastIndex(pr, "#"); i >= 0 {
 		repo, pr = pr[:i], pr[i+1:]
 	}
-	unknown := PR{State: Unknown}
+	unknown := func(why string) PR { return PR{State: Unknown, Err: why} }
 	if repo == "" { // gh -R "" could fall back to the cwd repo and answer for the wrong PR
-		return unknown
+		return unknown("no repo in front matter")
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -42,11 +44,14 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 	case limit <- struct{}{}:
 		defer func() { <-limit }()
 	case <-ctx.Done():
-		return unknown
+		return unknown(ctxWhy(ctx))
 	}
 	out, err := r.Output(ctx, "gh", "pr", "view", pr, "-R", repo, "--json", "state,statusCheckRollup,reviewDecision")
 	if err != nil {
-		return unknown
+		if ctx.Err() != nil {
+			return unknown(ctxWhy(ctx))
+		}
+		return unknown(firstLine(err.Error()))
 	}
 	var v struct {
 		State          string `json:"state"`
@@ -59,7 +64,7 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 		} `json:"statusCheckRollup"`
 	}
 	if json.Unmarshal(out, &v) != nil || v.State == "" {
-		return unknown
+		return unknown("gh returned no state")
 	}
 	p := PR{State: v.State, Review: v.ReviewDecision}
 	pend := false
@@ -89,6 +94,24 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 		p.Checks = "pass"
 	}
 	return p
+}
+
+// ctxWhy names why ctx ended: a deadline is a timeout, anything else a cancel (a quit or a newer fetch).
+func ctxWhy(ctx context.Context) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "gh timed out after " + timeout.String()
+	}
+	return "gh fetch cancelled"
+}
+
+// firstLine is the first line of s, trimmed and cut to 80 runes.
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > 80 {
+		s = string(r[:79]) + "…"
+	}
+	return s
 }
 
 // Key identifies one PR across plans.

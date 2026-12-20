@@ -141,6 +141,32 @@ func prMarks(p plan.Plan, prs []string, states map[string]ghpr.PR) string {
 	return strings.Join(out, "  ")
 }
 
+// prErrLines says, under the detail view's PR line, why a PR's last fetch failed: "#1 ? <why>"
+// when no state is known, "#1 (last check failed: <why>)" when the line shows a kept one.
+func prErrLines(p plan.Plan, states map[string]ghpr.PR, prErr map[string]string) []string {
+	var out []string
+	for _, pr := range p.PRs {
+		k := ghpr.Key(p.Repo, pr)
+		why, ok := prErr[k]
+		if !ok {
+			continue
+		}
+		if why == "" {
+			why = "unknown error"
+		}
+		ref := "#" + pr
+		if strings.Contains(pr, "#") {
+			ref = pr
+		}
+		if states[k].State == ghpr.Unknown {
+			out = append(out, faint.Render(ref+" ? ")+yellow.Render(why))
+		} else {
+			out = append(out, faint.Render(ref+" (last check failed: ")+yellow.Render(why)+faint.Render(")"))
+		}
+	}
+	return out
+}
+
 // listDelegate only tells the list how tall a row is: bubbles uses its height for PerPage.
 // Its Render is never called, listBody draws the rows.
 func listDelegate() list.DefaultDelegate {

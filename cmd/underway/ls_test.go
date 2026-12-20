@@ -79,6 +79,18 @@ func TestLsJSON(t *testing.T) {
 	if len(a.PRs) != 2 || a.PRs[0] != (lsPR{PR: "1", State: "MERGED"}) {
 		t.Errorf("prs %+v", a.PRs)
 	}
+	if strings.Count(b.String(), `"error"`) != 2 { // only the two failing PRs have one
+		t.Errorf("error field count in:\n%s", b.String())
+	}
+	var listrepo lsPlan
+	for _, p := range got {
+		if p.Rel == "beta/listrepo.md" {
+			listrepo = p
+		}
+	}
+	if len(listrepo.PRs) != 1 || listrepo.PRs[0].State != "?" || listrepo.PRs[0].Error != "gh failed" {
+		t.Errorf("failing PR %+v", listrepo.PRs)
+	}
 	if a.BlockedBy == nil {
 		t.Error("blocked_by must be [] not null")
 	}

@@ -144,7 +144,7 @@ func (m Model) header(w int, crumb string) string {
 			keys = append(keys, ghpr.Key(p.Repo, pr))
 		}
 	}
-	if s := prStatus(slices.Compact(slices.Sorted(slices.Values(keys))), m.states, m.seen, m.kept, time.Now()); s != "" {
+	if s := prStatus(slices.Compact(slices.Sorted(slices.Values(keys))), m.states, m.seen, m.kept, m.prErr, time.Now()); s != "" {
 		parts = append(parts, s)
 	}
 	if m.agent != "" && m.agent != "claude" {
@@ -177,8 +177,9 @@ func (m Model) header(w int, crumb string) string {
 }
 
 // prStatus is the header's PR part: "PRs got/total" while a PR has not answered yet, else
-// "PRs 8m old" once a kept state's last good answer is 2 minutes old or more, else "".
-func prStatus(keys []string, states map[string]ghpr.PR, seen map[string]time.Time, kept map[string]bool, now time.Time) string {
+// "PRs ? <why>" with the first failing PR's error, else "PRs 8m old" once a kept state's last good
+// answer is 2 minutes old or more, else "".
+func prStatus(keys []string, states map[string]ghpr.PR, seen map[string]time.Time, kept map[string]bool, prErr map[string]string, now time.Time) string {
 	got := 0
 	var oldest time.Time
 	for _, k := range keys {
@@ -191,6 +192,11 @@ func prStatus(keys []string, states map[string]ghpr.PR, seen map[string]time.Tim
 	}
 	if got < len(keys) {
 		return fmt.Sprintf("PRs %d/%d", got, len(keys))
+	}
+	for _, k := range keys {
+		if why := prErr[k]; why != "" && (kept[k] || states[k].State == ghpr.Unknown) {
+			return "PRs ? " + why
+		}
 	}
 	switch age := now.Sub(oldest); {
 	case oldest.IsZero() || age < 2*time.Minute:
