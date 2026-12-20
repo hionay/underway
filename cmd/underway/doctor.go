@@ -7,14 +7,20 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hionay/underway/internal/config"
+	"github.com/hionay/underway/internal/gitx"
 	"github.com/hionay/underway/internal/run"
 	"github.com/hionay/underway/skills"
 )
 
 // doctor prints one line per check, "ok" or "FAIL" with the fix, and errors if any failed.
+//
+// The config checks that need a valid config (project paths, the plans folder) run only when it loaded.
 func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDest, cfgPath string) error {
 	failed := 0
 	report := func(name string, err error, fix string) {
@@ -34,7 +40,7 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 	report("claude", has("claude", "--version"), "install Claude Code and put claude on PATH")
 	panes := has("rex", "--version")
 	if panes != nil {
-		panes = has("tmux", "-V")
+		panes = tmuxCheck(ctx, r)
 	}
 	report("rex or tmux", panes, "install Rex or tmux 3.0+; underway opens agent panes in them")
 
@@ -57,14 +63,73 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 	}
 	report("skills", serr, "underway install-skills (add -f to overwrite your edits)")
 
+	var cfg *config.Config
 	if _, err = os.Stat(cfgPath); errors.Is(err, fs.ErrNotExist) { // Load would create it; a check must not
 		fmt.Fprintf(w, "ok    config: none yet, underway writes %s on first run\n", cfgPath)
+		cfg = &config.Config{}
 	} else {
-		_, err = config.Load(cfgPath)
+		cfg, err = config.Load(cfgPath)
 		report("config", err, "fix the TOML in "+cfgPath)
+	}
+	if cfg != nil {
+		names := make([]string, 0, len(cfg.Projects))
+		for name := range cfg.Projects {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			dir := cfg.Projects[name]
+			var perr error
+			switch fi, err := os.Stat(dir); {
+			case err != nil:
+				perr = err
+			case !fi.IsDir():
+				perr = errors.New(dir + " is not a folder")
+			case !gitx.IsMainCheckout(ctx, r, dir):
+				perr = errors.New(dir + " is not a main git checkout (a subfolder, a linked worktree or not a repo)")
+			}
+			report("project "+name, perr, "fix the path in "+cfgPath+" or remove the entry")
+		}
+		root := cfg.Root()
+		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+			if err == nil {
+				err = errors.New(root + " is not a folder")
+			}
+			report("plans folder", err, "mkdir -p "+root)
+		} else if has("git", "-C", root, "rev-parse", "--is-inside-work-tree") != nil {
+			fmt.Fprintln(w, "ok    plans folder: not a git repo, close won't commit plan files")
+		} else {
+			report("plans folder", nil, "")
+		}
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d check(s) failed", failed)
+	}
+	return nil
+}
+
+var tmuxVersionRE = regexp.MustCompile(`(\d+)\.(\d+)`)
+
+// tmuxVersion parses the output of `tmux -V`: "tmux 3.4", "tmux 3.3a", "tmux next-3.5".
+func tmuxVersion(out string) (major, minor int, ok bool) {
+	m := tmuxVersionRE.FindStringSubmatch(out)
+	if m == nil {
+		return 0, 0, false
+	}
+	major, _ = strconv.Atoi(m[1])
+	minor, _ = strconv.Atoi(m[2])
+	return major, minor, true
+}
+
+// tmuxCheck fails when tmux is missing or older than 3.0. A version it can't parse
+// (a "tmux master" build) passes: tmux ran, and guessing would be noise.
+func tmuxCheck(ctx context.Context, r run.Runner) error {
+	out, err := r.Output(ctx, "tmux", "-V")
+	if err != nil {
+		return err
+	}
+	if major, _, ok := tmuxVersion(string(out)); ok && major < 3 {
+		return fmt.Errorf("%s is older than 3.0", strings.TrimSpace(string(out)))
 	}
 	return nil
 }

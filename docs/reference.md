@@ -98,7 +98,7 @@ underway log <plan> <text...>    # add a dated line to the plan's Log
 underway status <plan> <status>  # set draft or active; ready, done and dropped are refused
 underway new <slug> [title...]   # create a draft, print its path
 underway install-skills [-f]     # install or update the skills
-underway doctor                  # check git, gh, claude, Rex or tmux, the skills and the config; exits 1 on a failure
+underway doctor                  # check git, gh, claude, Rex or tmux 3.0+, the skills, the config, each project path and the plans folder; exits 1 on a failure
 underway version                 # print the version (also -v and --version)
 ```
 
@@ -107,6 +107,8 @@ underway version                 # print the version (also -v and --version)
 `ls --json` prints one array sorted by `rel`, `[]` when empty. Each plan has `project`, `slug`, `path` (absolute), `rel`, `status`, `repo`, `blocked_by`, `prs` (`pr`, `state`, `checks`, `review`), `need` and `last_log`.
 
 `<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug (done and dropped plans included; an ambiguous slug lists the matches). `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there. A done or dropped plan can't be changed either.
+
+`doctor` checks that each `[projects]` path is the top of a git checkout (one `project <name>` line each) and that the plans folder exists. A plans folder that isn't a git repo is only noted: `close` skips the plan commit there.
 
 The TUI also checks for missing skills at startup and shows `skills missing: underway install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
 
