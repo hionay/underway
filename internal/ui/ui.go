@@ -32,6 +32,7 @@ import (
 	"github.com/hionay/underway/internal/panes"
 	"github.com/hionay/underway/internal/plan"
 	"github.com/hionay/underway/internal/run"
+	"github.com/hionay/underway/internal/tag"
 )
 
 // pending is shown for a PR whose state has not arrived yet.
@@ -165,6 +166,11 @@ type item struct {
 	status    map[string]string // every loaded plan's status by project/slug
 	ended     map[string]string
 	byProject bool // grouped by project, see item.group
+}
+
+// need is the plan's tag, see tag.Need.
+func (i item) need() string {
+	return tag.Need(i.p, tag.Inputs{States: i.states, Status: i.status, Ended: i.ended})
 }
 
 // FilterValue starts with the title: the row highlights matches by rune index into it.
@@ -394,11 +400,11 @@ func (m *Model) notify() tea.Cmd {
 		if slices.ContainsFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == ghpr.Unknown }) {
 			continue // a gh blip must not clear the tag, or the same failure alerts again on the next good poll
 		}
-		tag := need(p, m.states, m.status, m.ended)
-		if old, seen := m.tags[p.Rel]; seen && tag != old && alertTags[tag] {
-			cmds = append(cmds, tea.Raw(ansi.Notify("underway: "+p.Project+"/"+p.Slug+": "+tag)))
+		need := tag.Need(p, tag.Inputs{States: m.states, Status: m.status, Ended: m.ended})
+		if old, seen := m.tags[p.Rel]; seen && need != old && alertTags[need] {
+			cmds = append(cmds, tea.Raw(ansi.Notify("underway: "+p.Project+"/"+p.Slug+": "+need)))
 		}
-		m.tags[p.Rel] = tag
+		m.tags[p.Rel] = need
 	}
 	return tea.Batch(cmds...)
 }

@@ -1,0 +1,70 @@
+// Package tag says why a plan needs the user: the short words the TUI and ls show.
+package tag
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/hionay/underway/internal/ghpr"
+	"github.com/hionay/underway/internal/plan"
+)
+
+// Inputs is what Need knows besides the plan itself. Any field may be nil.
+type Inputs struct {
+	States map[string]ghpr.PR // PR states by ghpr.Key
+	Status map[string]string  // every loaded plan's status by project/slug
+	Ended  map[string]string  // last Log line of a plan whose pane ended, by project/slug
+}
+
+// Need says why p needs you, or "". Reasons are words, not keys: action keys are user config.
+func Need(p plan.Plan, in Inputs) string {
+	if p.Status == plan.Invalid {
+		return "fix front matter"
+	}
+	if (p.Status == "ready" || p.Status == "active") && asks(p.LastLog()) {
+		return "agent asks"
+	}
+	prs := make([]ghpr.PR, len(p.PRs))
+	merged := 0
+	for i, pr := range p.PRs {
+		prs[i] = in.States[ghpr.Key(p.Repo, pr)]
+		if prs[i].State == "MERGED" {
+			merged++
+		}
+	}
+	switch {
+	case p.Status == "active" && len(prs) > 0 && merged == len(prs):
+		return "close"
+	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Checks == "fail" }):
+		return "ci failed"
+	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Review == "CHANGES_REQUESTED" }):
+		return "changes requested"
+	case p.Status == "ready" || p.Status == "active":
+		if last, ok := in.Ended[p.Label()]; ok && last == p.LastLog() { // its pane ended and no Log line came since
+			return "no log line"
+		}
+		if p.Status == "active" {
+			return ""
+		}
+		for _, b := range p.BlockedBy { // a blocker that is not loaded (done and hidden, or missing) does not count; g still runs preflight
+			if s, ok := in.Status[p.Project+"/"+b]; ok && s != "done" {
+				return ""
+			}
+		}
+		return "run"
+	}
+	return ""
+}
+
+// asks reports whether a Log line is "- YYYY-MM-DD ASK: ...": the agent stopped on a question for you.
+func asks(line string) bool {
+	rest, ok := strings.CutPrefix(line, "- ")
+	if !ok || len(rest) < 11 {
+		return false
+	}
+	if _, err := time.Parse(time.DateOnly, rest[:10]); err != nil {
+		return false
+	}
+	return strings.HasPrefix(rest[10:], " ASK:")
+}

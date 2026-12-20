@@ -14,60 +14,8 @@ import (
 	"github.com/hionay/underway/internal/ghpr"
 	"github.com/hionay/underway/internal/launch"
 	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/tag"
 )
-
-// need says why p needs you, or "". status holds every loaded plan's status by project/slug.
-// Reasons are words, not keys: action keys are user config.
-func need(p plan.Plan, states map[string]ghpr.PR, status, ended map[string]string) string {
-	if p.Status == plan.Invalid {
-		return "fix front matter"
-	}
-	if (p.Status == "ready" || p.Status == "active") && asks(p.LastLog()) {
-		return "agent asks"
-	}
-	prs := make([]ghpr.PR, len(p.PRs))
-	merged := 0
-	for i, pr := range p.PRs {
-		prs[i] = states[ghpr.Key(p.Repo, pr)]
-		if prs[i].State == "MERGED" {
-			merged++
-		}
-	}
-	switch {
-	case p.Status == "active" && len(prs) > 0 && merged == len(prs):
-		return "close"
-	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Checks == "fail" }):
-		return "ci failed"
-	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Review == "CHANGES_REQUESTED" }):
-		return "changes requested"
-	case p.Status == "ready" || p.Status == "active":
-		if last, ok := ended[p.Label()]; ok && last == p.LastLog() { // its pane ended and no Log line came since
-			return "no log line"
-		}
-		if p.Status == "active" {
-			return ""
-		}
-		for _, b := range p.BlockedBy { // a blocker that is not loaded (done and hidden, or missing) does not count; g still runs preflight
-			if s, ok := status[p.Project+"/"+b]; ok && s != "done" {
-				return ""
-			}
-		}
-		return "run"
-	}
-	return ""
-}
-
-// asks reports whether a Log line is "- YYYY-MM-DD ASK: ...": the agent stopped on a question for you.
-func asks(line string) bool {
-	rest, ok := strings.CutPrefix(line, "- ")
-	if !ok || len(rest) < 11 {
-		return false
-	}
-	if _, err := time.Parse(time.DateOnly, rest[:10]); err != nil {
-		return false
-	}
-	return strings.HasPrefix(rest[10:], " ASK:")
-}
 
 // sections is the order of the list's status sections; other statuses go last.
 var sections = []string{plan.Invalid, "active", "ready", "draft", "done", "dropped"}
@@ -87,7 +35,7 @@ func rank(ps []plan.Plan, states map[string]ghpr.PR, status, ended map[string]st
 	needs := make(map[string]bool, len(out))
 	projNeeds, newest := map[string]bool{}, map[string]time.Time{}
 	for _, p := range out {
-		needs[p.Rel] = need(p, states, status, ended) != ""
+		needs[p.Rel] = tag.Need(p, tag.Inputs{States: states, Status: status, Ended: ended}) != ""
 		projNeeds[p.Project] = projNeeds[p.Project] || needs[p.Rel]
 		if p.Touched.After(newest[p.Project]) {
 			newest[p.Project] = p.Touched
@@ -289,7 +237,7 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 			title = rs.SelectedTitle.UnsetBorderStyle().UnsetPadding().Bold(true)
 		}
 
-		tag := need(x.p, x.states, x.status, x.ended)
+		tag := x.need()
 		tagW := 0
 		if ansi.StringWidth(tag)+3 > inner { // too narrow for a tag and a title letter
 			tag = ""
@@ -443,7 +391,7 @@ func fitWidth(items []list.Item) int {
 	for _, it := range items {
 		x := it.(item)
 		head := ansi.StringWidth(x.p.Title)
-		if tag := need(x.p, x.states, x.status, x.ended); tag != "" {
+		if tag := x.need(); tag != "" {
 			head += 2 + ansi.StringWidth(tag)
 		}
 		meta := 2 + pathW + 2 + dateW

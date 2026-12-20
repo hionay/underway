@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -23,13 +25,13 @@ func TestLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Expected `underway ls -a` output for testdata/plans with those gh answers.
-	want := `active   alpha/active.md #1:MERGED #2:MERGED  <- all merged
+	want := `active   alpha/active.md #1:MERGED #2:MERGED  <- close
 active   beta/listrepo.md #o/a#4:?
 done     beta/done.md #3:?
 draft    alpha/nofront.md
 draft    beta/nullstatus.md
 draft    beta/unclosed.md
-invalid  alpha/broken.md
+invalid  alpha/broken.md  <- fix front matter
 `
 	if b.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
@@ -44,5 +46,61 @@ invalid  alpha/broken.md
 	} // listrepo has no scalar repo, but its ref names one
 	if !slices.Equal(calls, wantCalls) {
 		t.Errorf("calls %q", calls)
+	}
+}
+
+func TestLsJSON(t *testing.T) {
+	f := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		switch args[2] {
+		case "1", "2":
+			return []byte(`{"state":"MERGED","statusCheckRollup":[],"reviewDecision":""}`), nil
+		}
+		return nil, errors.New("gh failed")
+	}}
+	var b strings.Builder
+	if err := ls(context.Background(), &b, f, "../../testdata/plans", []string{"--json", "-a"}); err != nil {
+		t.Fatal(err)
+	}
+	var got []lsPlan
+	if err := json.Unmarshal([]byte(b.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	var rels []string
+	for _, p := range got {
+		rels = append(rels, p.Rel)
+	}
+	if !slices.IsSorted(rels) || len(rels) != 7 {
+		t.Errorf("rels %q", rels)
+	}
+	a := got[0]
+	if a.Rel != "alpha/active.md" || a.Project != "alpha" || a.Slug != "active" || a.Status != "active" || a.Need != "close" || !filepath.IsAbs(a.Path) {
+		t.Errorf("first %+v", a)
+	}
+	if len(a.PRs) != 2 || a.PRs[0] != (lsPR{PR: "1", State: "MERGED"}) {
+		t.Errorf("prs %+v", a.PRs)
+	}
+	if a.BlockedBy == nil {
+		t.Error("blocked_by must be [] not null")
+	}
+}
+
+func TestLsJSONEmpty(t *testing.T) {
+	var b strings.Builder
+	if err := ls(context.Background(), &b, &run.Fake{}, t.TempDir(), []string{"--json"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(b.String()) != "[]" {
+		t.Errorf("got %q", b.String())
+	}
+}
+
+func TestLsUnknownFlag(t *testing.T) {
+	var b strings.Builder
+	err := ls(context.Background(), &b, &run.Fake{}, "../../testdata/plans", []string{"--bogus"})
+	if err == nil || !strings.Contains(err.Error(), `unknown flag "--bogus"`) || !strings.Contains(err.Error(), "usage:") {
+		t.Errorf("err %v", err)
+	}
+	if b.Len() != 0 {
+		t.Errorf("printed %q", b.String())
 	}
 }
