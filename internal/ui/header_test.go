@@ -355,3 +355,36 @@ func TestCtxRefreshIgnoresOldSessionAfterHandover(t *testing.T) {
 		t.Errorf("new session not read: %v", msg.tokens)
 	}
 }
+
+// A long PR reason must give way to the rest of the header, not evict it: seen in a real terminal.
+func TestHeaderLongPRReasonKeepsTheRest(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	for _, p := range m.plans { // every PR has answered, and failed
+		for _, pr := range p.PRs {
+			k := ghpr.Key(p.Repo, pr)
+			m.states[k] = ghpr.PR{State: ghpr.Unknown, Err: "x"}
+			m.prErr[k] = "gh: HTTP 401: Bad credentials (https://api.github.com/graphql) and more words here"
+		}
+	}
+	m.StaleSkills = true
+	for _, w := range []int{90, 100, 130} {
+		h := ansi.Strip(m.header(w, ""))
+		if ansi.StringWidth(h) > w {
+			t.Errorf("w=%d: header is %d wide", w, ansi.StringWidth(h))
+		}
+		if !strings.Contains(h, "plans") || !strings.Contains(h, "skills missing") {
+			t.Errorf("w=%d: the rest of the header was dropped: %q", w, h)
+		}
+		if !strings.Contains(h, "PRs ? gh") {
+			t.Errorf("w=%d: the PR reason is gone: %q", w, h)
+		}
+	}
+	if h := ansi.Strip(m.header(130, "")); !strings.Contains(h, "…") && !strings.Contains(h, "words here") {
+		t.Errorf("neither cut nor whole: %q", h)
+	}
+	// too narrow even for the cut reason: the right side is dropped, never overflowed
+	if h := ansi.Strip(m.header(20, "")); ansi.StringWidth(h) > 20 {
+		t.Errorf("w=20: %q", h)
+	}
+}

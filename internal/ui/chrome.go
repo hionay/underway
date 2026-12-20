@@ -144,7 +144,9 @@ func (m Model) header(w int, crumb string) string {
 			keys = append(keys, ghpr.Key(p.Repo, pr))
 		}
 	}
+	prAt := -1 // where the PR part is, so a long reason can give way before the rest is dropped
 	if s := prStatus(slices.Compact(slices.Sorted(slices.Values(keys))), m.states, m.seen, m.kept, m.prErr, time.Now()); s != "" {
+		prAt = len(parts)
 		parts = append(parts, s)
 	}
 	if m.agent != "" && m.agent != "claude" {
@@ -156,19 +158,32 @@ func (m Model) header(w int, crumb string) string {
 	if m.StaleSkills {
 		parts = append(parts, "skills missing: underway install-skills")
 	}
-	right := faint.Render(strings.Join(parts, " · "))
-	if m.retro {
-		if len(parts) > 0 {
-			right += faint.Render(" · ")
-		}
-		right += keyHints("m retro due")
-	}
-	if needs != "" {
-		right = yellow.Bold(true).Render(needs) + faint.Render(" · ") + right
-	}
-	lw, rw := ansi.StringWidth(left), ansi.StringWidth(right)
+	lw := ansi.StringWidth(left)
 	if lw > w {
 		return ansi.Truncate(styled, w, "…")
+	}
+	build := func() string {
+		right := faint.Render(strings.Join(parts, " · "))
+		if m.retro {
+			if len(parts) > 0 {
+				right += faint.Render(" · ")
+			}
+			right += keyHints("m retro due")
+		}
+		if needs != "" {
+			right = yellow.Bold(true).Render(needs) + faint.Render(" · ") + right
+		}
+		return right
+	}
+	right := build()
+	rw := ansi.StringWidth(right)
+	// a PR reason is the only part of unbounded length: cut it, down to "PRs ? ab…", before dropping the whole right side
+	if over := lw + 2 + rw - w; over > 0 && prAt >= 0 && strings.HasPrefix(parts[prAt], "PRs ? ") {
+		if keep := ansi.StringWidth(parts[prAt]) - over; keep >= len("PRs ? ")+3 {
+			parts[prAt] = ansi.Truncate(parts[prAt], keep, "…")
+			right = build()
+			rw = ansi.StringWidth(right)
+		}
 	}
 	if (len(parts) == 0 && !m.retro) || lw+2+rw > w {
 		return styled
