@@ -106,7 +106,7 @@ underway version                 # print the version (also -v and --version)
 
 `ls --json` prints one array sorted by `rel`, `[]` when empty. Each plan has `project`, `slug`, `path` (absolute), `rel`, `status`, `repo`, `blocked_by`, `prs` (`pr`, `state`, `checks`, `review`), `need` and `last_log`.
 
-`<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug (done and dropped plans included; an ambiguous slug lists the matches). `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there.
+`<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug (done and dropped plans included; an ambiguous slug lists the matches). `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there. A done or dropped plan can't be changed either.
 
 The TUI also checks for missing skills at startup and shows `skills missing: underway install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
 

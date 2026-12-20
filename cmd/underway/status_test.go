@@ -33,4 +33,14 @@ func TestStatusCmd(t *testing.T) {
 	if err := statusCmd(root, []string{"p/x"}); err == nil {
 		t.Error("want a usage error")
 	}
+
+	for _, st := range []string{"done", "dropped"} {
+		root := mkPlans(t, map[string]string{"p/y.md": "---\nstatus: " + st + "\n---\n# Y\n"})
+		if err := statusCmd(root, []string{"y", "active"}); err == nil || !strings.Contains(err.Error(), "you reopen it") {
+			t.Errorf("%s: err %v", st, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(root, "p", "y.md")); !strings.Contains(string(b), "status: "+st) {
+			t.Errorf("%s plan changed: %q", st, b)
+		}
+	}
 }

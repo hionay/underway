@@ -24,5 +24,8 @@ func statusCmd(root string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if p.Status == "done" || p.Status == "dropped" { // reopening is the user's call too
+		return fmt.Errorf("%s is %s; you reopen it in the TUI", p.Label(), p.Status)
+	}
 	return plan.SetStatus(p.Path, args[1])
 }
