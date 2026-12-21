@@ -51,7 +51,7 @@ Every few seconds underway reads the newest Claude transcript (`~/.claude/projec
 | `tab` | switch agent |
 | `?` | all keys |
 
-Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d` `x` `u` ask first. Shift-drag selects text (Option-drag in some macOS terminals).
+Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d` `x` `u` ask in a popup first: `y` confirms, any other key cancels. Shift-drag selects text (Option-drag in some macOS terminals).
 
 ## Config
 
