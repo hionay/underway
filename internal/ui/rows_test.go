@@ -163,6 +163,30 @@ func TestFitWidth(t *testing.T) {
 	}
 }
 
+// TestBlocked: a ready plan's row names its first unfinished blocker and counts the rest.
+func TestBlocked(t *testing.T) {
+	p := plan.Plan{Title: "T", Rel: "p/a.md", Project: "p", Status: "ready", BlockedBy: []string{"one"}}
+	it := item{p: p, status: map[string]string{}}
+	if got := it.blocked(); got != "blocked by one" {
+		t.Errorf("one: %q", got)
+	}
+	it.p.BlockedBy = []string{"done", "one", "two", "three"}
+	it.status = map[string]string{"p/done": "done"}
+	if got := it.blocked(); got != "blocked by one +2" {
+		t.Errorf("three: %q", got)
+	}
+	items := []list.Item{it}
+	l := list.New(items, listDelegate(), 200, 30)
+	body := ansi.Strip(listBody(l, dragon.itemStyles(true), 0, fitWidth(items), 30))
+	if !strings.Contains(body, "blocked by one +2") || strings.Contains(body, "…") {
+		t.Errorf("row:\n%s", body)
+	}
+	it.p.Status = "draft"
+	if got := it.blocked(); got != "" {
+		t.Errorf("draft: %q", got)
+	}
+}
+
 func TestScroll(t *testing.T) {
 	mk := func(status string, n int) []list.Item {
 		var out []list.Item

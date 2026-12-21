@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -93,6 +94,30 @@ func TestLsJSON(t *testing.T) {
 	}
 	if a.BlockedBy == nil {
 		t.Error("blocked_by must be [] not null")
+	}
+}
+
+// TestLsBlocked: a done blocker counts although ls does not list it; a missing one blocks.
+func TestLsBlocked(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "p"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, front := range map[string]string{
+		"first":   "status: done",
+		"after":   "status: ready\nblocked_by: [first]",
+		"missing": "status: ready\nblocked_by: [nope]",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "p", name+".md"), []byte("---\n"+front+"\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var b strings.Builder
+	if err := ls(context.Background(), &b, &run.Fake{}, root, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := "ready    p/after.md  <- run\nready    p/missing.md\n"; b.String() != want {
+		t.Errorf("got %q, want %q", b.String(), want)
 	}
 }
 

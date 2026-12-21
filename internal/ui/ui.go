@@ -74,9 +74,10 @@ var (
 )
 
 type plansMsg struct {
-	gen   int
-	plans []plan.Plan
-	err   error
+	gen    int
+	plans  []plan.Plan
+	status map[string]string // every plan's status by project/slug, also the ones not listed
+	err    error
 }
 
 type stateMsg struct {
@@ -284,6 +285,7 @@ type Model struct {
 	closing *closing          // non-nil while the close checklist is open
 	handing map[string]bool   // pane labels with a handover waiting for its Log line
 	tags    map[string]string // plan Rel -> last need tag; absent until its PRs are all fetched, see notify
+	waiting map[string]bool   // plan Rel -> ready and blocked at the last notify
 
 	width     int // the terminal's, from the last WindowSizeMsg
 	height    int
@@ -327,7 +329,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, tokens: map[string]int{}, ctxSeen: map[string]ctxStamp{}, ctxAfter: map[string]time.Time{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, tokens: map[string]int{}, ctxSeen: map[string]ctxStamp{}, ctxAfter: map[string]time.Time{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, waiting: map[string]bool{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
 		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
@@ -346,8 +348,15 @@ func prTicker() tea.Cmd { return tea.Tick(prTick, func(time.Time) tea.Msg { retu
 func (m Model) load() tea.Cmd {
 	root, all, gen := m.root, m.all, m.gen
 	return func() tea.Msg {
-		ps, err := plan.List(root, "*", all)
-		return plansMsg{gen, ps, err}
+		ps, err := plan.List(root, "*", true)
+		status := map[string]string{}
+		for _, p := range ps {
+			status[p.Label()] = p.Status
+		}
+		if !all {
+			ps = slices.DeleteFunc(ps, plan.Plan.Hidden)
+		}
+		return plansMsg{gen, ps, status, err}
 	}
 }
 
@@ -482,6 +491,10 @@ func (m *Model) notify() tea.Cmd {
 			cmds = append(cmds, tea.Raw(ansi.Notify("underway: "+p.Project+"/"+p.Slug+": "+need)))
 		}
 		m.tags[p.Rel] = need
+		if need == "run" && m.waiting[p.Rel] {
+			cmds = append(cmds, tea.Raw(ansi.Notify("underway: "+p.Project+"/"+p.Slug+": unblocked, ready to run")))
+		}
+		m.waiting[p.Rel] = p.Status == "ready" && len(tag.Blockers(p, m.status)) > 0
 	}
 	return tea.Batch(cmds...)
 }
@@ -589,6 +602,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// states are kept across reloads: an agent writing its plan every few seconds must not cost gh calls.
 		m.panes, m.status = map[string]string{}, map[string]string{}
 		m.plans = msg.plans
+		maps.Copy(m.status, msg.status)
 		cmds := []tea.Cmd{m.blocks(m.gen, false)}
 		for _, p := range msg.plans {
 			m.status[p.Project+"/"+p.Slug] = p.Status
