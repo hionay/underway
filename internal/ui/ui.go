@@ -934,10 +934,7 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 		r := m.r
 		return func() tea.Msg { return infoMsg{err: panes.Focus(context.Background(), r, id)} }, true
 	case key.Matches(msg, keyClose):
-		r, merged := m.r, true
-		for _, pr := range p.PRs {
-			merged = merged && m.states[ghpr.Key(p.Repo, pr)].State == "MERGED"
-		}
+		r, merged := m.r, tag.Landed(p, m.states)
 		cmd := m.withCheckout(p, func(m *Model, co string) tea.Cmd {
 			panes := maps.Clone(m.panes) // the Cmd runs off the Update goroutine
 			return func() tea.Msg {

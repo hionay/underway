@@ -231,7 +231,7 @@ func TestListFlow(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown}) // alpha/active.md is third: invalid plan, then active, oldest last
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Type("c")
-	wait("not every PR is MERGED")
+	wait("close needs every PR merged or closed")
 	tm.Type("x")
 	wait("to dropped? y/N")
 	tm.Type("y")

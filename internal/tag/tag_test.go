@@ -27,6 +27,8 @@ func TestNeed(t *testing.T) {
 		want   string
 	}{
 		{"all merged", active, st(merged, merged), nil, "close"},
+		{"merged and closed", active, st(merged, ghpr.PR{State: "CLOSED"}), nil, "close"},
+		{"all closed", active, st(ghpr.PR{State: "CLOSED"}, ghpr.PR{State: "CLOSED"}), nil, ""},
 		{"one open", active, st(merged, open), nil, ""},
 		{"ci failed", one, st(ghpr.PR{State: "OPEN", Checks: "fail"}), nil, "ci failed"},
 		{"merged with failed ci", plan.Plan{Status: "done", Repo: "o/r", PRs: []string{"1"}}, st(ghpr.PR{State: "MERGED", Checks: "fail"}), nil, ""},
@@ -107,6 +109,33 @@ func TestNeedHandOver(t *testing.T) {
 		in := Inputs{States: c.states, Ended: c.ended, Tokens: map[string]int{"proj/s": c.tokens}, Limit: c.limit}
 		if got := Need(c.p, in); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestLanded: close accepts closed PRs next to merged ones, but not open, unknown or only-closed PRs.
+func TestLanded(t *testing.T) {
+	p := plan.Plan{Repo: "o/r", PRs: []string{"1", "2", "o/x#3"}}
+	st := func(a, b, c string) map[string]ghpr.PR {
+		return map[string]ghpr.PR{
+			ghpr.Key(p.Repo, "1"):     {State: a},
+			ghpr.Key(p.Repo, "2"):     {State: b},
+			ghpr.Key(p.Repo, "o/x#3"): {State: c},
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		a, b, c string
+		want    bool
+	}{
+		{"all merged", "MERGED", "MERGED", "MERGED", true},
+		{"merged and closed", "MERGED", "CLOSED", "MERGED", true},
+		{"all closed", "CLOSED", "CLOSED", "CLOSED", false},
+		{"one open", "MERGED", "CLOSED", "OPEN", false},
+		{"one unknown", "MERGED", "MERGED", ghpr.Unknown, false},
+	} {
+		if got := Landed(p, st(tc.a, tc.b, tc.c)); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
