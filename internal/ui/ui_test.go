@@ -746,6 +746,43 @@ func TestNotify(t *testing.T) {
 	}
 }
 
+// TestNotifyUnblocked: a ready plan that was blocked and gets the run tag notifies once.
+func TestNotifyUnblocked(t *testing.T) {
+	_, cfg := setup(t)
+	m := New(cfg, &run.Fake{})
+	p := plan.Plan{Rel: "alpha/a.md", Project: "alpha", Slug: "a", Status: "ready", BlockedBy: []string{"b"}}
+	sent := func(status, blocker string) bool {
+		t.Helper()
+		p.Status = status
+		m.plans, m.status = []plan.Plan{p}, map[string]string{"alpha/b": blocker}
+		cmd := m.notify()
+		if cmd == nil {
+			return false
+		}
+		if raw, ok := cmd().(tea.RawMsg); !ok || !strings.Contains(raw.Msg.(string), "underway: alpha/a: unblocked, ready to run") {
+			t.Fatalf("unexpected message %#v", cmd())
+		}
+		return true
+	}
+	if sent("ready", "done") {
+		t.Error("sent on the first load")
+	}
+	for range 2 {
+		if sent("ready", "dropped") {
+			t.Error("sent with a dropped blocker")
+		}
+	}
+	if !sent("ready", "done") {
+		t.Error("nothing sent when the blocker is done")
+	}
+	if sent("ready", "done") {
+		t.Error("sent twice")
+	}
+	if sent("draft", "active") || sent("ready", "done") {
+		t.Error("sent on draft to ready")
+	}
+}
+
 // typeFilter types text into the filter and feeds back the list's match results, which bubbles
 // computes in a Cmd.
 func typeFilter(m Model, text string) Model {

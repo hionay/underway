@@ -13,7 +13,7 @@ import (
 // Inputs is what Need knows besides the plan itself. Any field may be nil.
 type Inputs struct {
 	States map[string]ghpr.PR // PR states by ghpr.Key
-	Status map[string]string  // every loaded plan's status by project/slug
+	Status map[string]string  // every plan's status by project/slug, done and dropped included
 	Ended  map[string]string  // last Log line of a plan whose pane ended, by project/slug
 	Tokens map[string]int     // context size of the agent in a plan's open pane, by project/slug
 	Limit  int                // Tokens at which an active plan needs a hand over; 0 is off
@@ -47,14 +47,24 @@ func Need(p plan.Plan, in Inputs) string {
 		if p.Status == "active" {
 			return ""
 		}
-		for _, b := range p.BlockedBy { // a blocker that is not loaded (done and hidden, or missing) does not count; g still runs preflight
-			if s, ok := in.Status[p.Project+"/"+b]; ok && s != "done" {
-				return ""
-			}
+		if len(Blockers(p, in.Status)) > 0 {
+			return ""
 		}
 		return "run"
 	}
 	return ""
+}
+
+// Blockers is p's blocked_by slugs that are not done, missing and dropped ones included;
+// status is by project/slug.
+func Blockers(p plan.Plan, status map[string]string) []string {
+	var out []string
+	for _, b := range p.BlockedBy {
+		if status[p.Project+"/"+b] != "done" {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // asks reports whether a Log line is "- YYYY-MM-DD ASK: ...": the agent stopped on a question for you.

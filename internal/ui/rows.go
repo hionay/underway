@@ -288,6 +288,9 @@ func listBody(l list.Model, rs list.DefaultItemStyles, top, w, h int) string {
 			meta += "  " + styleOf(x.p.Status).Render(fmt.Sprintf("%-*s", stW, x.p.Status))
 		}
 		meta += faint.Render("  " + fmt.Sprintf("%*s", dateW, ago(x.p.Touched, now)))
+		if b := x.blocked(); b != "" {
+			meta += "  " + faint.Render(b)
+		}
 		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += "  " + prs
 		}
@@ -427,6 +430,9 @@ func fitWidth(items []list.Item) int {
 		if stW > 0 {
 			meta += 2 + stW
 		}
+		if b := x.blocked(); b != "" {
+			meta += 2 + ansi.StringWidth(b)
+		}
 		if prs := rowPRs(x.p, x.states); prs != "" {
 			meta += 2 + ansi.StringWidth(prs)
 		}
@@ -470,6 +476,21 @@ func kTokens(n int) string {
 		return fmt.Sprint(n)
 	}
 	return fmt.Sprintf("%dk", n/1000)
+}
+
+// blocked is the row's "blocked by <slug> +N" for a ready plan with unfinished blockers, else "".
+func (i item) blocked() string {
+	if i.p.Status != "ready" {
+		return ""
+	}
+	b := tag.Blockers(i.p, i.status)
+	switch len(b) {
+	case 0:
+		return ""
+	case 1:
+		return "blocked by " + b[0]
+	}
+	return fmt.Sprintf("blocked by %s +%d", b[0], len(b)-1)
 }
 
 // ctx is the row's context-size column: empty when no agent's size is known, yellow at or over the limit.

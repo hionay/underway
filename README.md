@@ -65,7 +65,7 @@ Plans that need you come first, with a tag that says why:
 
 | Tag | Meaning |
 |-----|---------|
-| `run` | ready and not blocked |
+| `run` | ready, and every `blocked_by` plan is `done` |
 | `agent asks` | the last Log line is `- YYYY-MM-DD ASK: <question>` |
 | `ci failed` / `changes requested` | on an open PR |
 | `close` | active, every PR merged or closed, at least one merged |
@@ -73,7 +73,7 @@ Plans that need you come first, with a tag that says why:
 | `no log line` | the agent's pane closed without writing to the Log |
 | `fix front matter` | the front matter is missing or invalid |
 
-Most tags also send a terminal notification. PRs show `●` open, `✓` merged and `✕` closed, and `▶ pane` means the agent's pane is open.
+Most tags also send a terminal notification, and so does a ready plan becoming unblocked. PRs show `●` open, `✓` merged and `✕` closed, and `▶ pane` means the agent's pane is open.
 
 ## Keys
 

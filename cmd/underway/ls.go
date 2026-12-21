@@ -54,15 +54,21 @@ func ls(ctx context.Context, w io.Writer, r run.Runner, root string, args []stri
 			project = a
 		}
 	}
-	plans, err := plan.List(root, project, all)
+	// blockers may be done or dropped, so every status in every listed project is read
+	plans, err := plan.List(root, project, true)
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(plans, func(a, b plan.Plan) int { return strings.Compare(a.Rel, b.Rel) })
-	prs := map[string][2]string{}
 	status := map[string]string{}
 	for _, p := range plans {
 		status[p.Label()] = p.Status
+	}
+	if !all {
+		plans = slices.DeleteFunc(plans, plan.Plan.Hidden)
+	}
+	slices.SortFunc(plans, func(a, b plan.Plan) int { return strings.Compare(a.Rel, b.Rel) })
+	prs := map[string][2]string{}
+	for _, p := range plans {
 		for _, pr := range p.PRs {
 			prs[ghpr.Key(p.Repo, pr)] = [2]string{p.Repo, pr}
 		}
