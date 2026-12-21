@@ -1225,3 +1225,62 @@ func TestAutoRun(t *testing.T) {
 		t.Error("autoRun with auto_run = 0")
 	}
 }
+
+// TestAnswerKey: i refuses a plan that asks nothing or waits for a handover, else a submitted
+// answer goes into the Log and the ASK is gone.
+func TestAnswerKey(t *testing.T) {
+	root, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m, _ = press(m, "i")
+	if m.form != nil || m.footer != "active asks nothing" {
+		t.Errorf("no ask: footer %q", m.footer)
+	}
+
+	path := filepath.Join(root, "alpha", "active.md")
+	if err := plan.AppendLog(path, time.Now(), "ASK: x or y?"); err != nil {
+		t.Fatal(err)
+	}
+	m = loaded(t, cfg, "alpha/active.md")
+	m.handing["alpha/active"] = true
+	m, _ = press(m, "i")
+	if m.form != nil || m.footer != "handover of active is waiting for its Log line, answer in the pane" {
+		t.Errorf("handover: footer %q", m.footer)
+	}
+	delete(m.handing, "alpha/active")
+
+	var done []doneMsg
+	var feed func(msg tea.Msg)
+	feed = func(msg tea.Msg) {
+		if d, ok := msg.(doneMsg); ok {
+			done = append(done, d)
+			return
+		}
+		tm, cmd := m.Update(msg)
+		m = tm.(Model)
+		for _, next := range runCmd(cmd) {
+			feed(next)
+		}
+	}
+	feed(tea.KeyPressMsg{Code: 'i', Text: "i"})
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "Answer alpha/active") || !strings.Contains(v, "x or y?") {
+		t.Fatalf("form:\n%s", v)
+	}
+	feed(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.form == nil {
+		t.Fatal("an empty answer was taken")
+	}
+	feed(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	feed(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(done) != 1 || done[0].err != nil || done[0].info != "answered active · no pane, g continues it" {
+		t.Fatalf("done %+v", done)
+	}
+	ps, err := plan.List(root, "alpha", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.Slug == "active" && !strings.HasSuffix(p.LastLog(), " ANSWER: y") {
+			t.Errorf("last log %q", p.LastLog())
+		}
+	}
+}

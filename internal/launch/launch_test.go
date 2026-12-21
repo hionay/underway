@@ -2,10 +2,13 @@ package launch
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hionay/underway/internal/config"
 	"github.com/hionay/underway/internal/plan"
@@ -252,3 +255,59 @@ func TestSend(t *testing.T) {
 
 // hold mirrors rex's wrapper that keeps a pane open only when claude fails.
 const hold = `"$@" || { printf '\nexited %d, press Enter to close' $?; read _; }`
+
+func TestAnswer(t *testing.T) {
+	now := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	const ls = `{"blocks":[{"block_id":"block:9","label":"proj/s"}]}`
+	for _, tc := range []struct {
+		name, blocks string
+		sendErr      error
+		sent         bool
+		calls        int
+		err          string
+	}{
+		{name: "pane", blocks: ls, sent: true, calls: 2},
+		{name: "no pane", blocks: `{"blocks":[]}`, calls: 1},
+		{name: "send fails", blocks: ls, sendErr: errors.New("boom"), calls: 2, err: "answer is in the Log, but not sent: boom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("REX_BLOCK", "block:me")
+			path := filepath.Join(t.TempDir(), "s.md")
+			if err := os.WriteFile(path, []byte("# S\n\n## Log\n- 2026-03-01 ASK: x or y?\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r := &run.Fake{Fn: func(_ string, args []string) ([]byte, error) {
+				if args[1] == "send" {
+					return nil, tc.sendErr
+				}
+				return []byte(tc.blocks), nil
+			}}
+			sent, err := Answer(context.Background(), r, plan.Plan{Path: path, Project: "proj", Slug: "s"}, "x,\nplease", now)
+			if sent != tc.sent || (err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err) {
+				t.Errorf("got %v %v", sent, err)
+			}
+			if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "- 2026-03-04 ANSWER: x, please\n") {
+				t.Errorf("log: %q", b)
+			}
+			calls := r.Calls()
+			if len(calls) != tc.calls {
+				t.Fatalf("calls %q", calls)
+			}
+			if tc.calls == 2 {
+				want := "rex block send -b block:9 --submit -- Answer to your ASK, already in the plan's Log as ANSWER: x, please"
+				if calls[1] != want {
+					t.Errorf("got %s, want %s", calls[1], want)
+				}
+			}
+		})
+	}
+
+	t.Setenv("REX_BLOCK", "block:me")
+	r := fake(ls)
+	if _, err := Answer(context.Background(), r, plan.Plan{Path: filepath.Join(t.TempDir(), "gone.md"), Project: "proj", Slug: "s"}, "x", now); err == nil {
+		t.Error("append to a missing file")
+	}
+	if len(r.Calls()) != 0 {
+		t.Errorf("sent without logging: %q", r.Calls())
+	}
+}

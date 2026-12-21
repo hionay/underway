@@ -14,6 +14,7 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 - `n` also takes an optional idea for `## Why`. `e` opens the plan in `$EDITOR`.
 - `g` checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists.
 - `s` sends `/steward` to the agent's pane.
+- `i` answers an `ASK:`. The answer is added to the Log as `ANSWER:`, then sent to the plan's pane if it has one.
 - `h`: the agent writes a Log line and stops; underway then starts a fresh pane that continues from it.
 - The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 - On the 1st of the month the header says `m retro due`.
@@ -43,6 +44,7 @@ Every few seconds underway reads the newest Claude transcript (`~/.claude/projec
 | `g` `G` | run in a pane, in the background |
 | `a` `s` `v` `h` | focus pane, steward, review, hand over |
 | `c` | close checklist |
+| `i` | answer the agent's `ASK:` |
 | `m` | monthly retro |
 | `o` | group by project or status |
 | `p` | hide the preview (140+ columns) |
@@ -72,7 +74,7 @@ prompt = "Run the tests for {path} and fix what fails."
 api = "~/src/api"
 ```
 
-`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` overrides the fields it sets on the built-in one (`key = "w"` with `model = "opus"` is enough); `j k l f o q / ? n e r d x u g G a R A c h p` are taken. New-pane actions accept `effort` and `model`.
+`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` overrides the fields it sets on the built-in one (`key = "w"` with `model = "opus"` is enough); `j k l f o q / ? n e r d x u g G a R A c h p i` are taken. New-pane actions accept `effort` and `model`.
 
 ## Auto-run
 
