@@ -39,6 +39,7 @@ var (
 	faint, green, red, yellow, cyan, magenta, blue lipgloss.Style
 	strong, keyStyle                               lipgloss.Style
 	needStyle, statusStyle                         map[string]lipgloss.Style
+	popupStyle                                     lipgloss.Style
 	stateMark                                      map[string]string
 )
 
@@ -49,6 +50,7 @@ func setTheme(p palette) {
 	fg := func(c color.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
 	faint, green, red, yellow, cyan, magenta, blue = fg(p.dim), fg(p.green), fg(p.red), fg(p.yellow), fg(p.aqua), fg(p.violet), fg(p.blue)
 	strong, keyStyle = fg(p.fg).Bold(true), fg(p.blue).Bold(true)
+	popupStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(p.accent).Padding(0, 1)
 	needStyle = map[string]lipgloss.Style{
 		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "hand over": yellow, "no log line": yellow, "close": green, "run": green,
 	}

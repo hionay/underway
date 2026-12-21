@@ -292,9 +292,9 @@ type Model struct {
 	rs        list.DefaultItemStyles // row colours, per theme
 	retro     bool                   // the monthly retro is due: it is the 1st
 	help      *viewport.Model        // non-nil while the help screen is open
-	footer    string                 // under the list, wrapped to its width: confirm prompt, result or error
-	confirm   string                 // status awaiting y/N for cur, "" when not confirming
-	quitArmed bool                   // q was pressed once while a handover waits; the next q quits
+	footer    string                 // under the list, wrapped to its width: result or error
+	confirm   string                 // status the popup asks y for, for cur; "" when not confirming
+	quitArmed bool                   // the quit popup is open: q while a handover waits
 	form      *huh.Form              // non-nil while a form is open
 	title     string                 // the open form's heading
 	submit    func(m *Model) tea.Cmd
@@ -565,7 +565,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.detail.SetHeight(max(1, m.height-2))
 			m.renderDetail()
 		}
-		return m, nil
+		cmd := m.sizeForm()
+		return m, cmd
 
 	// Theme reports carry the flag, so no background query round trip is needed.
 	case uv.DarkColorSchemeEvent:
@@ -599,12 +600,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					cmds = append(cmds, m.fetch(m.sgen, p.Repo, pr))
 				}
 			}
-			if m.detail != nil && p.Rel == m.cur.Rel { // a deleted file keeps the old copy
+			if (m.detail != nil || m.confirm != "") && p.Rel == m.cur.Rel { // a deleted file keeps the old copy
 				m.cur = p
 			}
 		}
-		if m.detail != nil && !m.all && !slices.ContainsFunc(msg.plans, func(p plan.Plan) bool { return p.Rel == m.cur.Rel }) {
-			if p, err := plan.Load(m.root, m.cur.Path); err == nil { // set done or dropped from the detail view: not in the list now
+		if (m.detail != nil || m.confirm != "") && !m.all && !slices.ContainsFunc(msg.plans, func(p plan.Plan) bool { return p.Rel == m.cur.Rel }) {
+			if p, err := plan.Load(m.root, m.cur.Path); err == nil { // set done or dropped under the detail view or a confirm: not in the list now
 				m.cur = p
 			}
 		}
@@ -728,6 +729,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.closing = &closing{p: msg.p, steps: msg.steps}
+		m.confirm, m.quitArmed = "", false
 		return m, nil
 
 	case handMsg:
@@ -787,7 +789,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.MouseWheelMsg:
 		switch {
-		case m.form != nil, m.closing != nil, m.confirm != "", m.list.SettingFilter():
+		case m.prompting(), m.list.SettingFilter():
 		case m.help != nil:
 			vp, cmd := m.help.Update(msg)
 			m.help = &vp
@@ -804,14 +806,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseClickMsg:
-		if msg.Button != tea.MouseLeft || m.form != nil || m.closing != nil || m.confirm != "" || m.help != nil || m.detail != nil || m.list.SettingFilter() {
+		if msg.Button != tea.MouseLeft || m.prompting() || m.help != nil || m.detail != nil || m.list.SettingFilter() {
 			return m, nil
 		}
 		i := m.rowAt(msg.X, msg.Y)
 		if i < 0 {
 			return m, nil
 		}
-		m.footer, m.quitArmed = "", false
+		m.footer = ""
 		if i == m.list.Index() { // a click on the selected row opens it, like enter
 			it, _ := m.list.SelectedItem().(item)
 			cmd := m.openDetail(it.p)
@@ -829,7 +831,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.confirm != "" {
 			st, p := m.confirm, m.cur
-			m.confirm, m.footer = "", ""
+			m.confirm = ""
 			if msg.String() == "ctrl+c" {
 				return m, tea.Quit
 			}
@@ -839,6 +841,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, func() tea.Msg {
 				return doneMsg{p.Rel + " set to " + st, plan.SetStatus(p.Path, st)}
 			}
+		}
+		if m.quitArmed {
+			m.quitArmed = false
+			if msg.String() == "ctrl+c" || key.Matches(msg, m.list.KeyMap.Quit) {
+				return m, tea.Quit
+			}
+			return m, nil
 		}
 		if m.help != nil {
 			return m.updateHelp(msg)
@@ -854,13 +863,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.openHelp()
 			return m, nil
 		}
-		armed := m.quitArmed
-		m.quitArmed = false
 		it, sel := m.list.SelectedItem().(item)
 		switch {
-		case key.Matches(msg, m.list.KeyMap.Quit) && len(m.handing) > 0 && !armed:
+		case key.Matches(msg, m.list.KeyMap.Quit) && len(m.handing) > 0:
 			m.quitArmed = true
-			m.footer = "a handover is waiting for its Log line; quitting drops it, the pane stays open · q again to quit"
 			return m, nil
 		case key.Matches(msg, keyAgent):
 			m.switchAgent()
@@ -972,7 +978,6 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 			return nil, true
 		}
 		m.confirm, m.cur = st, p
-		m.footer = fmt.Sprintf("set %s from %s to %s? y/N", p.Rel, p.Status, st)
 		return nil, true
 	}
 	if a, ok := m.action(msg.String()); ok {
@@ -983,11 +988,13 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 
 func (m *Model) openForm(title string, submit func(m *Model) tea.Cmd, fields ...huh.Field) tea.Cmd {
 	m.title, m.submit = title, submit
+	m.confirm, m.quitArmed = "", false // one prompt at a time
 	m.form = huh.NewForm(huh.NewGroup(fields...)).WithShowHelp(true)
 	if m.pal != nil {
 		m.form = m.form.WithTheme(huh.ThemeFunc(m.pal.form))
 	}
-	return m.form.Init()
+	init := m.form.Init()
+	return tea.Batch(init, m.sizeForm())
 }
 
 func (m *Model) newPlanForm(project string) tea.Cmd {
@@ -1216,33 +1223,51 @@ func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) viewClose() string {
+// viewClose is the checklist popup's body and hint. Finished steps are left out, oldest
+// first, while the body is too tall; then commands are cut to one line, so the current step's
+// error stays visible.
+func (m Model) viewClose() (body, hint string) {
 	c := m.closing
-	var b strings.Builder
-	b.WriteString(bold.Render("Close "+c.p.Rel) + "\n\n")
-	for i, st := range c.steps {
-		mark := "  "
-		switch {
-		case i < c.next:
-			mark = "✓ "
-		case i == c.next && c.err != nil:
-			mark = "✗ "
-		case i == c.next:
-			mark = "> "
-		}
-		b.WriteString(mark + st.Cmd + "\n")
-		if i == c.next && c.err != nil {
-			b.WriteString("    " + c.err.Error() + "\n")
-		}
-	}
-	help := keyHints("enter run the > step · esc leave")
+	hint = keyHints("enter run the > step · esc leave")
 	switch {
 	case c.busy:
-		help = faint.Render("running…")
+		hint = faint.Render("running…")
 	case c.err != nil:
-		help = faint.Render("stopped at the failed step, nothing after it ran · ") + keyHints("c retry · s skip it · esc leave")
+		hint = faint.Render("stopped at the failed step, nothing after it ran · ") + keyHints("c retry · s skip it · esc leave")
 	}
-	return b.String() + "\n" + help
+	h := m.popupBodyHeight(hint)
+	render := func(from int, oneLine bool) string {
+		var lines []string
+		for i := from; i < len(c.steps); i++ {
+			mark := "  "
+			switch {
+			case i < c.next:
+				mark = "✓ "
+			case i == c.next && c.err != nil:
+				mark = "✗ "
+			case i == c.next:
+				mark = "> "
+			}
+			cmd := mark + c.steps[i].Cmd
+			if oneLine {
+				cmd = ansi.Truncate(cmd, m.popupWidth(), "…")
+			}
+			lines = append(lines, cmd)
+			if i == c.next && c.err != nil {
+				lines = append(lines, "    "+c.err.Error())
+			}
+		}
+		return m.popupWrap(strings.Join(lines, "\n"))
+	}
+	for from := 0; ; from++ {
+		body = render(from, false)
+		if h == 0 || lipgloss.Height(body) <= h {
+			return body, hint
+		}
+		if from >= c.next {
+			return render(from, true), hint
+		}
+	}
 }
 
 // openDetail opens the detail view of p and starts tailing its pane if it has one.
@@ -1479,10 +1504,6 @@ func (m *Model) renderMarkdown(md string, w int) string {
 func (m Model) View() tea.View {
 	var s string
 	switch {
-	case m.form != nil:
-		s = bold.Render(m.title) + "\n\n" + m.form.View()
-	case m.closing != nil:
-		s = m.viewClose()
 	case m.help != nil:
 		s = m.helpScreen()
 	case m.detail != nil:
@@ -1495,7 +1516,7 @@ func (m Model) View() tea.View {
 	default:
 		s = m.listScreen()
 	}
-	v := tea.NewView(s)
+	v := tea.NewView(m.overlay(s))
 	v.AltScreen = true                    // no BackgroundColor: Rex redraws a pre-switch bg over one set after a theme report
 	v.MouseMode = tea.MouseModeCellMotion // the lowest mode that reports clicks and the wheel
 	return v

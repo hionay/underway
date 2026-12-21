@@ -232,8 +232,7 @@ func TestListFlow(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Type("c")
 	wait("close needs every PR merged or closed")
-	tm.Type("x")
-	wait("to dropped? y/N")
+	tm.Type("x") // no wait for the popup's text: the terminal diff may split it
 	tm.Type("y")
 	wait("set to dropped")
 	tm.Type("q")
@@ -300,7 +299,8 @@ func TestFooterWraps(t *testing.T) {
 	}
 }
 
-// TestQuitWarnsDuringHandover: q with a handover waiting warns first; a second q quits.
+// TestQuitWarnsDuringHandover: q with a handover waiting warns first; a second q quits and
+// any other key only closes the box.
 func TestQuitWarnsDuringHandover(t *testing.T) {
 	_, cfg := setup(t)
 	m := New(cfg, &run.Fake{})
@@ -308,8 +308,11 @@ func TestQuitWarnsDuringHandover(t *testing.T) {
 	q := tea.KeyPressMsg{Code: 'q', Text: "q"}
 	next, cmd := m.Update(q)
 	m = next.(Model)
-	if cmd != nil || !strings.Contains(m.footer, "q again to quit") {
-		t.Fatalf("first q: footer %q, cmd %v", m.footer, cmd != nil)
+	if v := ansi.Strip(m.View().Content); cmd != nil || !strings.Contains(v, "Quit?") {
+		t.Fatalf("first q: cmd %v, view:\n%s", cmd != nil, v)
+	}
+	if other, cmd := press(m, "n"); cmd != nil || other.form != nil || other.quitArmed {
+		t.Errorf("n: cmd %v, form %v, armed %v", cmd != nil, other.form != nil, other.quitArmed)
 	}
 	_, cmd = m.Update(q)
 	if cmd == nil {
@@ -331,9 +334,8 @@ func TestDetailKeys(t *testing.T) {
 	tm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 8}) // shorter than the plan, so it scrolls
 	m = tm.(Model)
 	m, _ = press(m, "d")
-	want := "set alpha/active.md from active to done?"
-	if m.detail == nil || !strings.HasPrefix(m.footer, want) || !strings.Contains(m.View().Content, want) {
-		t.Fatalf("d in detail: open %v, footer %q", m.detail != nil, m.footer)
+	if v := ansi.Strip(m.View().Content); m.detail == nil || m.confirm != "done" || !strings.Contains(v, "Set done?") {
+		t.Fatalf("d in detail: open %v, confirm %q, view:\n%s", m.detail != nil, m.confirm, v)
 	}
 	m, cmd := press(m, "y")
 	if msg, ok := cmd().(doneMsg); !ok || msg.err != nil {
@@ -355,8 +357,8 @@ func TestDetailKeys(t *testing.T) {
 
 	y := m.detail.YOffset()
 	m, _ = press(m, "u")
-	if !strings.HasPrefix(m.footer, "set alpha/active.md from done to draft?") || m.detail.YOffset() != y {
-		t.Errorf("u in detail: footer %q, offset %d -> %d", m.footer, y, m.detail.YOffset())
+	if v := ansi.Strip(m.View().Content); m.confirm != "draft" || !strings.Contains(v, "done → draft") || m.detail.YOffset() != y {
+		t.Errorf("u in detail: confirm %q, offset %d -> %d, view:\n%s", m.confirm, y, m.detail.YOffset(), v)
 	}
 	m, _ = press(m, "n")
 	m, _ = press(m, "ctrl+d")
