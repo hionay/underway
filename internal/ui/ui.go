@@ -67,6 +67,7 @@ var (
 	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close checklist"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 	keyAnswer  = key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "answer"))
+	keyBrowse  = key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "open PR"))
 	keyAgent   = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch agent"))
 	keyPreview = key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "hide/show preview"))
 	keyGroupBy = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "group by project/status"))
@@ -321,7 +322,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.SetShowFilter(false)
 	l.FilterInput.Prompt = "/ "
 	l.KeyMap.NextPage.SetKeys("right", "l", "pgdown", "f") // "d" is set done
-	l.KeyMap.PrevPage.SetKeys("left", "pgup", "b")         // "h" is handover, "u" set draft
+	l.KeyMap.PrevPage.SetKeys("left", "pgup")              // "h" is handover, "u" set draft, "b" opens a PR
 	l.KeyMap.GoToStart.SetKeys("home")                     // g and G run plans
 	l.KeyMap.GoToEnd.SetKeys("end")
 	l.KeyMap.NextPage.SetHelp("→/pgdn", "page down")
@@ -987,6 +988,8 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 		return cmd, true
 	case key.Matches(msg, keyAnswer):
 		return m.answerForm(p), true
+	case key.Matches(msg, keyBrowse):
+		return m.openPR(p), true
 	case key.Matches(msg, keyEdit):
 		return editor(p.Path), true
 	case key.Matches(msg, keyReady, keyDone, keyDrop, keyDraft):
@@ -1142,6 +1145,42 @@ func (m *Model) runAction(a config.Action, p plan.Plan) tea.Cmd {
 			return startMsg{t}
 		}
 	})
+}
+
+// openPR shows p's PR in the browser, asking which one when it has several.
+func (m *Model) openPR(p plan.Plan) tea.Cmd {
+	r := m.r
+	browse := func(pr string) tea.Cmd {
+		return func() tea.Msg {
+			err := ghpr.Open(context.Background(), r, p.Repo, pr)
+			return infoMsg{"opened " + prRef(pr), err}
+		}
+	}
+	switch len(p.PRs) {
+	case 0:
+		m.footer = p.Slug + " has no PRs"
+		return nil
+	case 1:
+		return browse(p.PRs[0])
+	}
+	choice := p.PRs[0]
+	if i := slices.IndexFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == "OPEN" }); i >= 0 {
+		choice = p.PRs[i]
+	}
+	opts := make([]huh.Option[string], len(p.PRs))
+	for i, pr := range p.PRs {
+		opts[i] = huh.NewOption(prRef(pr)+" "+m.states[ghpr.Key(p.Repo, pr)].State, pr)
+	}
+	return m.openForm("Open which PR?", func(*Model) tea.Cmd { return browse(choice) },
+		huh.NewSelect[string]().Options(opts...).Value(&choice))
+}
+
+// prRef is a prs entry as shown: "#n", or "owner/repo#n" as written.
+func prRef(pr string) string {
+	if strings.Contains(pr, "#") {
+		return pr
+	}
+	return "#" + pr
 }
 
 // answerLines is the height of the answer's input, less in a short window.

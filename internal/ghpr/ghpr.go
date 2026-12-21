@@ -28,15 +28,35 @@ type PR struct {
 	Err    string // why State is Unknown: gh's first error line, or underway's own words
 }
 
+// split is pr's repository and number: "owner/repo#n" overrides repo.
+func split(repo, pr string) (string, string) {
+	if i := strings.LastIndex(pr, "#"); i >= 0 {
+		return pr[:i], pr[i+1:]
+	}
+	return repo, pr
+}
+
+const noRepo = "no repo in front matter"
+
+// Open shows the PR in the browser, through gh, which picks the browser. pr is as for Fetch.
+func Open(ctx context.Context, r run.Runner, repo, pr string) error {
+	repo, pr = split(repo, pr)
+	if repo == "" { // as in Fetch: never the cwd's repo
+		return errors.New(noRepo)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, err := r.Output(ctx, "gh", "pr", "view", pr, "-R", repo, "--web")
+	return err
+}
+
 // Fetch returns the PR's state, checks summary and review decision.
 // pr may be "owner/repo#n", which overrides repo.
 func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
-	if i := strings.LastIndex(pr, "#"); i >= 0 {
-		repo, pr = pr[:i], pr[i+1:]
-	}
+	repo, pr = split(repo, pr)
 	unknown := func(why string) PR { return PR{State: Unknown, Err: why} }
 	if repo == "" { // gh -R "" could fall back to the cwd repo and answer for the wrong PR
-		return unknown("no repo in front matter")
+		return unknown(noRepo)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
