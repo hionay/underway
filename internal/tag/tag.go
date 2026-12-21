@@ -24,7 +24,7 @@ func Need(p plan.Plan, in Inputs) string {
 	if p.Status == plan.Invalid {
 		return "fix front matter"
 	}
-	if (p.Status == "ready" || p.Status == "active") && asks(p.LastLog()) {
+	if _, ok := Question(p); ok {
 		return "agent asks"
 	}
 	prs := make([]ghpr.PR, len(p.PRs))
@@ -67,16 +67,21 @@ func Blockers(p plan.Plan, status map[string]string) []string {
 	return out
 }
 
-// asks reports whether a Log line is "- YYYY-MM-DD ASK: ...": the agent stopped on a question for you.
-func asks(line string) bool {
-	rest, ok := strings.CutPrefix(line, "- ")
+// Question is what a ready or active plan's agent asks you: the text after ASK: when the last
+// Log line is "- YYYY-MM-DD ASK: ...".
+func Question(p plan.Plan) (string, bool) {
+	if p.Status != "ready" && p.Status != "active" {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(p.LastLog(), "- ")
 	if !ok || len(rest) < 11 {
-		return false
+		return "", false
 	}
 	if _, err := time.Parse(time.DateOnly, rest[:10]); err != nil {
-		return false
+		return "", false
 	}
-	return strings.HasPrefix(rest[10:], " ASK:")
+	q, ok := strings.CutPrefix(rest[10:], " ASK:")
+	return strings.TrimSpace(q), ok
 }
 
 // Landed reports that p's work is in: every PR is MERGED or CLOSED and at least one is MERGED.

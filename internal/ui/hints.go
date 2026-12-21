@@ -7,6 +7,7 @@ import (
 
 	"github.com/hionay/underway/internal/config"
 	"github.com/hionay/underway/internal/plan"
+	"github.com/hionay/underway/internal/tag"
 )
 
 // hints are the keys that fit p's status, for the short help and the detail view.
@@ -21,6 +22,9 @@ func hints(p plan.Plan, hasPane bool, acts []config.Action, agents int) []key.Bi
 				return
 			}
 		}
+	}
+	if _, ok := tag.Question(p); ok {
+		add("i", "answer")
 	}
 	switch {
 	case p.Status == "draft":

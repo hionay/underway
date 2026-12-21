@@ -18,7 +18,7 @@ type keyGroup struct {
 }
 
 func (m Model) keyGroups() []keyGroup {
-	agent := []key.Binding{keyRun, keyBg, keyFocus, keyClose, keyHand, keyAgent}
+	agent := []key.Binding{keyRun, keyBg, keyFocus, keyClose, keyHand, keyAnswer, keyAgent}
 	for _, a := range m.cfg.Actions {
 		agent = append(agent, key.NewBinding(key.WithKeys(a.Key), key.WithHelp(a.Key, a.Name)))
 	}

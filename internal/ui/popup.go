@@ -86,13 +86,19 @@ func (m Model) overlay(s string) string {
 	return s
 }
 
-// formBody is the form's view in at most h lines when it has a validation error. huh puts the
+// formBody is the form's view in at most h lines when it has a validation error or formFit. huh puts the
 // error where its one help line was, below a blank line, and it may wrap: the lines above that
 // give way, not the error.
 func (m Model) formBody(h int) string {
 	v := m.form.View()
 	lines := strings.Split(v, "\n")
-	if h == 0 || len(lines) <= h || len(m.form.Errors()) == 0 {
+	if h == 0 || len(lines) <= h {
+		return v
+	}
+	if len(m.form.Errors()) == 0 {
+		if m.formFit != nil { // what is left over is huh's help, and the input must not become "…"
+			return strings.Join(lines[:h], "\n")
+		}
 		return v
 	}
 	i := len(lines) - 1
@@ -108,6 +114,9 @@ func (m Model) formBody(h int) string {
 func (m *Model) sizeForm() tea.Cmd {
 	if m.form == nil || m.width == 0 || m.height == 0 {
 		return nil
+	}
+	if m.formFit != nil {
+		m.formFit(*m)
 	}
 	w := m.popupWidth()
 	f, cmd := m.form.WithWidth(w).Update(tea.WindowSizeMsg{Width: w, Height: max(3, m.height-7)})

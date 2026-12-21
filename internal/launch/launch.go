@@ -256,6 +256,31 @@ func Send(ctx context.Context, r run.Runner, a config.Action, p plan.Plan) error
 	return panes.Send(ctx, r, id, fill(prompt, p))
 }
 
+// Answer records the answer to p's ASK in its Log, then sends it into p's pane. The Log comes
+// first: the file is the state, and a failed send must not lose the answer. sent is false with
+// no error when there is no pane to send to.
+func Answer(ctx context.Context, r run.Runner, p plan.Plan, text string, now time.Time) (sent bool, err error) {
+	text = strings.Join(strings.Fields(text), " ") // one Log line, and one Enter in the pane
+	if err := plan.AppendLog(p.Path, now, "ANSWER: "+text); err != nil {
+		return false, err
+	}
+	if !panes.Available() {
+		return false, nil
+	}
+	ids, err := panes.Blocks(ctx, r)
+	if err == nil {
+		id, _, ok := PaneOf(ids, p)
+		if !ok {
+			return false, nil
+		}
+		err = panes.Send(ctx, r, id, "Answer to your ASK, already in the plan's Log as ANSWER: "+text)
+	}
+	if err != nil {
+		return false, fmt.Errorf("answer is in the Log, but not sent: %w", err)
+	}
+	return true, nil
+}
+
 // pane is the id and agent of p's pane; what names the caller in errors.
 func pane(ctx context.Context, r run.Runner, what string, p plan.Plan) (id, agent string, err error) {
 	if !panes.Available() {

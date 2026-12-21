@@ -66,6 +66,7 @@ var (
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
 	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close checklist"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
+	keyAnswer  = key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "answer"))
 	keyAgent   = key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "switch agent"))
 	keyPreview = key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "hide/show preview"))
 	keyGroupBy = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "group by project/status"))
@@ -300,6 +301,7 @@ type Model struct {
 	form      *huh.Form              // non-nil while a form is open
 	title     string                 // the open form's heading
 	submit    func(m *Model) tea.Cmd
+	formFit   func(m Model) // refits the open form's fields to the window, nil when they need none
 
 	StaleSkills bool // set by main at startup: a skill underway's actions call is not installed
 
@@ -983,6 +985,8 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 				})
 		})
 		return cmd, true
+	case key.Matches(msg, keyAnswer):
+		return m.answerForm(p), true
 	case key.Matches(msg, keyEdit):
 		return editor(p.Path), true
 	case key.Matches(msg, keyReady, keyDone, keyDrop, keyDraft):
@@ -1001,7 +1005,7 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 }
 
 func (m *Model) openForm(title string, submit func(m *Model) tea.Cmd, fields ...huh.Field) tea.Cmd {
-	m.title, m.submit = title, submit
+	m.title, m.submit, m.formFit = title, submit, nil
 	m.confirm, m.quitArmed = "", false // one prompt at a time
 	m.form = huh.NewForm(huh.NewGroup(fields...)).WithShowHelp(true)
 	if m.pal != nil {
@@ -1138,6 +1142,71 @@ func (m *Model) runAction(a config.Action, p plan.Plan) tea.Cmd {
 			return startMsg{t}
 		}
 	})
+}
+
+// answerLines is the height of the answer's input, less in a short window.
+const answerLines = 4
+
+// answerForm asks for the answer to p's ASK. Not while a handover of p waits: it closes the
+// pane on the plan's next Log line, which the answer would be.
+func (m *Model) answerForm(p plan.Plan) tea.Cmd {
+	q, ok := tag.Question(p)
+	if !ok {
+		m.footer = p.Slug + " asks nothing"
+		return nil
+	}
+	waiting := "handover of " + p.Slug + " is waiting for its Log line, answer in the pane"
+	if m.handing[p.Label()] {
+		m.footer = waiting
+		return nil
+	}
+	var text string
+	r := m.r
+	field := huh.NewText().Title(q).Lines(answerLines).Value(&text).Validate(func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return fmt.Errorf("required")
+		}
+		return nil
+	})
+	init := m.openForm("Answer "+p.Label(), func(m *Model) tea.Cmd {
+		if m.handing[p.Label()] { // one can start while the form is open, once its checkout is verified
+			m.footer = waiting
+			return nil
+		}
+		root := m.root
+		return func() tea.Msg {
+			// the agent may have logged another line while the popup was open
+			now, err := plan.Load(root, p.Path)
+			if err != nil {
+				return infoMsg{err: err}
+			}
+			if nq, ok := tag.Question(now); !ok || nq != q {
+				return doneMsg{info: p.Slug + " asks something else now, answer not sent"}
+			}
+			sent, err := launch.Answer(context.Background(), r, p, text, time.Now())
+			info := "answered " + p.Slug
+			if !sent {
+				info += " · no pane, g continues it"
+			}
+			return doneMsg{info, err}
+		}
+	}, field)
+	// huh scrolls a too tall field to its title, which hides the input: the question gives way.
+	m.formFit = func(m Model) {
+		title, lines := q, answerLines
+		if body := m.popupBodyHeight(keyHints("esc cancel")); body > 0 {
+			h := max(2, body-2) // 2: huh's blank and help lines, which formBody drops when even title and input don't fit
+			lines = max(1, min(answerLines, h/2))
+			// the same wrap as huh's title, or the rows counted here differ from the rows drawn
+			rows := strings.Split(lipgloss.Wrap(q, max(1, m.popupWidth()-2), ",.-; "), "\n") // 2: huh's left bar
+			if n := max(1, h-lines); len(rows) > n {
+				rows[n-1] = ansi.Truncate(strings.TrimRight(rows[n-1], " "), max(1, m.popupWidth()-3), "") + "…"
+				title = strings.Join(rows[:n], "\n")
+			}
+		}
+		field.Title(title).Lines(lines)
+	}
+	return tea.Batch(init, m.sizeForm())
 }
 
 // hints are the status hints for p with this model's panes, actions and agents.
