@@ -20,7 +20,7 @@ type Step struct {
 }
 
 // CloseSteps lists the close ritual for p, leaving out steps with nothing to do.
-// merged reports every PR of p as MERGED; setting done is refused without it.
+// merged reports p's PRs as landed: each MERGED or CLOSED, at least one MERGED; setting done is refused without it.
 // A plan with no PRs ignores merged: its worktree branch must be on origin's default branch instead.
 // No step forces, except the -D of a no-PR plan, which onOrigin guards: a dirty worktree or an unpushed branch fails and is reported.
 func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string, ids map[string]string, merged bool) ([]Step, error) {
@@ -31,7 +31,7 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 				return nil, err
 			}
 		} else if !merged {
-			return nil, fmt.Errorf("%s: not every PR is MERGED, close needs them merged", p.Slug)
+			return nil, fmt.Errorf("%s: close needs every PR merged or closed, and one merged (drop a plan with nothing merged)", p.Slug)
 		}
 		steps = append(steps, Step{"set status: done in " + p.Rel, func(context.Context) error { return plan.SetStatus(p.Path, "done") }})
 	}

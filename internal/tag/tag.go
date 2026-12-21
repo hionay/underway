@@ -28,15 +28,11 @@ func Need(p plan.Plan, in Inputs) string {
 		return "agent asks"
 	}
 	prs := make([]ghpr.PR, len(p.PRs))
-	merged := 0
 	for i, pr := range p.PRs {
 		prs[i] = in.States[ghpr.Key(p.Repo, pr)]
-		if prs[i].State == "MERGED" {
-			merged++
-		}
 	}
 	switch {
-	case p.Status == "active" && len(prs) > 0 && merged == len(prs):
+	case p.Status == "active" && Landed(p, in.States):
 		return "close"
 	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Checks == "fail" }):
 		return "ci failed"
@@ -71,4 +67,21 @@ func asks(line string) bool {
 		return false
 	}
 	return strings.HasPrefix(rest[10:], " ASK:")
+}
+
+// Landed reports that p's work is in: every PR is MERGED or CLOSED and at least one is MERGED.
+// A closed PR is one given up on or replaced, so it doesn't hold the close back;
+// a plan whose PRs are all closed landed nothing and is dropped, not closed.
+func Landed(p plan.Plan, states map[string]ghpr.PR) bool {
+	merged := false
+	for _, pr := range p.PRs {
+		switch states[ghpr.Key(p.Repo, pr)].State {
+		case "MERGED":
+			merged = true
+		case "CLOSED":
+		default:
+			return false
+		}
+	}
+	return merged
 }

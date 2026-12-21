@@ -138,7 +138,7 @@ func TestClose(t *testing.T) {
 
 	t.Run("unmerged PRs refused", func(t *testing.T) {
 		co, p := scratch(t)
-		if _, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false); err == nil || !strings.Contains(err.Error(), "MERGED") {
+		if _, err := CloseSteps(ctx, &gitRex{}, p, co, panes, false); err == nil || !strings.Contains(err.Error(), "merged or closed") {
 			t.Errorf("got %v", err)
 		}
 	})
