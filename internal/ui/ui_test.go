@@ -1284,3 +1284,74 @@ func TestAnswerKey(t *testing.T) {
 		}
 	}
 }
+
+// TestBrowseKey: b says so without a PR, opens the only one, and with several asks, starting on
+// the first open one.
+func TestBrowseKey(t *testing.T) {
+	_, cfg := setup(t)
+	try := func(prs []string, keys ...tea.KeyPressMsg) (Model, []string) {
+		t.Helper()
+		m := loaded(t, cfg, "alpha/active.md")
+		r := &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }}
+		m.r = r
+		it, _ := m.list.SelectedItem().(item)
+		it.p.PRs, it.p.Repo = prs, "o/r"
+		m.states[ghpr.Key("o/r", "1")] = ghpr.PR{State: "MERGED"}
+		m.states[ghpr.Key("o/r", "x/y#2")] = ghpr.PR{State: "OPEN"}
+		m.states[ghpr.Key("o/r", "3")] = ghpr.PR{State: "OPEN"}
+		var feed func(msg tea.Msg)
+		feed = func(msg tea.Msg) {
+			tm, cmd := m.Update(msg)
+			m = tm.(Model)
+			for _, next := range runCmd(cmd) {
+				feed(next)
+			}
+		}
+		cmd, _ := m.planKey(tea.KeyPressMsg{Code: 'b', Text: "b"}, it.p)
+		for _, msg := range runCmd(cmd) {
+			feed(msg)
+		}
+		for _, k := range keys {
+			feed(k)
+		}
+		return m, r.Calls()
+	}
+
+	m, calls := try(nil)
+	if m.footer != "active has no PRs" || len(calls) != 0 {
+		t.Errorf("none: %q %q", m.footer, calls)
+	}
+	m, calls = try([]string{"1"})
+	if m.footer != "opened #1" || !slices.Equal(calls, []string{"gh pr view 1 -R o/r --web"}) {
+		t.Errorf("one: %q %q", m.footer, calls)
+	}
+	several := []string{"1", "x/y#2", "3"}
+	m, calls = try(several)
+	v := ansi.Strip(m.View().Content)
+	for _, want := range []string{"Open which PR?", "#1 MERGED", "> x/y#2 OPEN", "#3 OPEN"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("several: missing %q in\n%s", want, v)
+		}
+	}
+	if len(calls) != 0 {
+		t.Errorf("opened before a choice: %q", calls)
+	}
+	m, calls = try(several, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.form != nil || m.footer != "opened x/y#2" || !slices.Equal(calls, []string{"gh pr view 2 -R x/y --web"}) {
+		t.Errorf("chosen: %q %q", m.footer, calls)
+	}
+}
+
+// TestBrowseFromList: b is no longer a page-up key, and reaches the selected plan.
+func TestBrowseFromList(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	it, _ := m.list.SelectedItem().(item)
+	m, cmd := press(m, "b")
+	if len(it.p.PRs) == 0 && m.footer != it.p.Slug+" has no PRs" || len(it.p.PRs) > 0 && cmd == nil {
+		t.Errorf("b did nothing: %q", m.footer)
+	}
+	if slices.Contains(m.list.KeyMap.PrevPage.Keys(), "b") {
+		t.Error("b still pages up")
+	}
+}

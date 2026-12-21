@@ -87,3 +87,26 @@ func TestFetchRepo(t *testing.T) {
 		t.Errorf("calls %q", got)
 	}
 }
+
+func TestOpen(t *testing.T) {
+	for _, c := range []struct{ repo, pr, want string }{
+		{"o/r", "1", "gh pr view 1 -R o/r --web"},
+		{"o/r", "x/y#7", "gh pr view 7 -R x/y --web"},
+		{"", "x/y#7", "gh pr view 7 -R x/y --web"},
+	} {
+		f := &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }}
+		if err := Open(context.Background(), f, c.repo, c.pr); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.Calls(); !slices.Equal(got, []string{c.want}) {
+			t.Errorf("%s %s: got %q", c.repo, c.pr, got)
+		}
+	}
+	f := &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, errors.New("gh failed") }}
+	if err := Open(context.Background(), f, "", "1"); err == nil || err.Error() != "no repo in front matter" || len(f.Calls()) != 0 {
+		t.Errorf("no repo: %v %q", err, f.Calls())
+	}
+	if err := Open(context.Background(), f, "o/r", "1"); err == nil || err.Error() != "gh failed" {
+		t.Errorf("gh error: %v", err)
+	}
+}

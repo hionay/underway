@@ -44,6 +44,7 @@ Every few seconds underway reads the newest Claude transcript (`~/.claude/projec
 | `g` `G` | run in a pane, in the background |
 | `a` `s` `v` `h` | focus pane, steward, review, hand over |
 | `c` | close checklist |
+| `b` | open the PR in the browser, asking which when there are several |
 | `i` | answer the agent's `ASK:` |
 | `m` | monthly retro |
 | `o` | group by project or status |
@@ -74,7 +75,7 @@ prompt = "Run the tests for {path} and fix what fails."
 api = "~/src/api"
 ```
 
-`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` overrides the fields it sets on the built-in one (`key = "w"` with `model = "opus"` is enough); `j k l f o q / ? n e r d x u g G a R A c h p i` are taken. New-pane actions accept `effort` and `model`.
+`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` overrides the fields it sets on the built-in one (`key = "w"` with `model = "opus"` is enough); `j k l f o q / ? n e r d x u g G a R A c h p i b` are taken. New-pane actions accept `effort` and `model`.
 
 ## Auto-run
 
