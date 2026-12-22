@@ -4,7 +4,7 @@
 
 underway is a terminal app for working with Claude Code from plans. Each piece of work is a markdown plan file. Claude writes it with you, an agent builds it in its own git worktree and opens the PRs, and you watch, steer and close it. underway shows every plan with live PR states and starts the agent for you in a pane of the [Rex](https://www.superlogical.com/rex) terminal or tmux, with the right prompt in the right directory.
 
-![underway: the plan list, then a plan's detail view with its agent's pane](docs/demo.gif)
+![underway: the plan list, answering an agent's question, then a plan's detail view with its agent's pane](docs/demo.gif)
 
 ## Install
 
@@ -54,7 +54,7 @@ blocked_by: []         # slugs of plans that must be done first
 2. **`w` write.** Claude runs `/plan-write` in a new pane and asks what it needs.
 3. **`r` approve.** Only you move a plan to ready, done or dropped.
 4. **`g` run.** Claude starts `/plan-implement` in its own worktree and pane. `G` runs it in the background.
-5. **`enter` watch.** The detail view shows the plan, its PRs, the Log and a live tail of the pane. `a` jumps into the pane, and `i` answers an agent that asks.
+5. **`enter` watch.** The detail view shows the plan, its PRs, the Log and a live tail of the pane. `a` jumps into the pane, `b` opens the PR in your browser, and `i` answers an agent that asks.
 6. **`s` steward, `v` review.** `s` has the agent watch CI and review until merge. `v` starts a separate review.
 7. **`h` hand over.** When context runs long, a fresh pane continues from the Log.
 8. **`c` close.** Once every PR is merged or closed, with at least one merged (or, for a plan with no PRs, its branch is on origin's default branch), a checklist marks the plan done and removes the worktree, branch and pane.
@@ -72,6 +72,8 @@ Plans that need you come first, with a tag that says why:
 | `hand over` | active, and its agent's context is at `handover_tokens` or more (default 150000) |
 | `no log line` | the agent's pane closed without writing to the Log |
 | `fix front matter` | the front matter is missing or invalid |
+
+A ready plan that is still waiting shows `blocked by <slug>` in place of `run`.
 
 Most tags also send a terminal notification, and so does a ready plan becoming unblocked. PRs show `●` open, `✓` merged and `✕` closed, and `▶ pane` means the agent's pane is open.
 
