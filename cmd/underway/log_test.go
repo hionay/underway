@@ -10,12 +10,12 @@ import (
 
 func TestLogCmd(t *testing.T) {
 	root := mkPlans(t, map[string]string{"p/x.md": draftPlan})
-	now := time.Date(2026, 12, 20, 0, 0, 0, 0, time.Local)
+	now := time.Date(2026, 12, 20, 14, 32, 0, 0, time.Local)
 	if err := logCmd(root, []string{"x", "did", "a", "thing"}, now); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(root, "p", "x.md"))
-	if !strings.HasSuffix(string(b), "- 2026-01-01 Captured.\n- 2026-12-20 did a thing\n") {
+	if !strings.HasSuffix(string(b), "- 2026-01-01 Captured.\n- 2026-12-20 14:32 did a thing\n") {
 		t.Errorf("got %q", b)
 	}
 	for _, args := range [][]string{nil, {"x"}, {"x", " "}, {"nope", "hi"}} {

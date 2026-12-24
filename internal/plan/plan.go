@@ -26,10 +26,11 @@ type Plan struct {
 	BlockedBy []string
 	Title     string
 	Body      string // everything after the front matter
-	// Created is local midnight of the first dated Log line, else the file's mtime;
+	// Created is the time of the first dated Log entry (midnight if it has only a date), else the file's mtime;
 	// zero when the file could not be read.
 	Created time.Time
-	// Touched is local midnight of the last dated Log line, else Created.
+	// Touched is the time of the last dated Log entry, or of an earlier one that day if the last
+	// has only a date, else Created.
 	Touched time.Time
 }
 
@@ -108,14 +109,12 @@ func Load(root, path string) (Plan, error) {
 			break
 		}
 	}
-	for line := range strings.SplitSeq(p.Section("Log"), "\n") {
-		if len(line) >= 12 && strings.HasPrefix(line, "- ") && (len(line) == 12 || line[12] == ' ') {
-			if t, err := time.ParseInLocation(time.DateOnly, line[2:12], time.Local); err == nil {
-				if p.Created.IsZero() {
-					p.Created = t
-				}
-				p.Touched = t
-			}
+	for _, e := range p.Entries() {
+		if p.Created.IsZero() {
+			p.Created = e.Time
+		}
+		if e.Clock || e.Time.Format(time.DateOnly) != p.Touched.Format(time.DateOnly) {
+			p.Touched = e.Time
 		}
 	}
 	if p.Created.IsZero() {
@@ -240,6 +239,63 @@ func afterMarker(t string) string {
 		return strings.TrimLeft(t[n+2:], " ")
 	}
 	return t
+}
+
+// Entry is one entry of the Log: a dated bullet and the lines under it.
+type Entry struct {
+	Time  time.Time // local; zero for text above the first dated bullet
+	Clock bool      // the bullet has a time of day, not only a date
+	Text  string    // what follows the date and time
+}
+
+// Entries returns the Log's entries in file order. Text above the first dated bullet comes
+// first, as an entry with a zero Time.
+func (p Plan) Entries() []Entry {
+	log := p.Section("Log")
+	if log == "" {
+		return nil
+	}
+	var es []Entry
+	f, inItem := fence(""), false // inItem: the open fence is inside a bullet and ends with it
+	for line := range strings.SplitSeq(log, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if e, ok := ParseEntry(line); ok && (f == "" || inItem) {
+			es = append(es, e)
+			f = ""
+			continue
+		}
+		if was := f; f.step(line) && was == "" {
+			inItem = strings.HasPrefix(line, "  ") || afterMarker(line) != line
+		}
+		if len(es) == 0 {
+			es = append(es, Entry{Text: line})
+			continue
+		}
+		es[len(es)-1].Text += "\n" + line
+	}
+	for i := range es {
+		es[i].Text = strings.TrimRight(es[i].Text, " \n")
+	}
+	return es
+}
+
+// ParseEntry reads a "- YYYY-MM-DD [HH:MM] text" line; ok is false for any other line.
+func ParseEntry(line string) (e Entry, ok bool) {
+	rest, ok := strings.CutPrefix(line, "- ")
+	if !ok {
+		return Entry{}, false
+	}
+	date, text, _ := strings.Cut(rest, " ")
+	t, err := time.ParseInLocation(time.DateOnly, date, time.Local)
+	if err != nil {
+		return Entry{}, false
+	}
+	e = Entry{Time: t, Text: text}
+	clock, text, _ := strings.Cut(text, " ")
+	if t, err := time.ParseInLocation(logTime, date+" "+clock, time.Local); err == nil && len(clock) == 5 {
+		e = Entry{Time: t, Clock: true, Text: text}
+	}
+	return e, true
 }
 
 // LastLog returns the last non-blank line of the Log section, trimmed, or "".

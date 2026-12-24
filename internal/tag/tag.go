@@ -4,7 +4,6 @@ package tag
 import (
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/hionay/underway/internal/ghpr"
 	"github.com/hionay/underway/internal/plan"
@@ -68,19 +67,16 @@ func Blockers(p plan.Plan, status map[string]string) []string {
 }
 
 // Question is what a ready or active plan's agent asks you: the text after ASK: when the last
-// Log line is "- YYYY-MM-DD ASK: ...".
+// Log line is "- YYYY-MM-DD [HH:MM] ASK: ...".
 func Question(p plan.Plan) (string, bool) {
 	if p.Status != "ready" && p.Status != "active" {
 		return "", false
 	}
-	rest, ok := strings.CutPrefix(p.LastLog(), "- ")
-	if !ok || len(rest) < 11 {
+	e, ok := plan.ParseEntry(p.LastLog())
+	if !ok {
 		return "", false
 	}
-	if _, err := time.Parse(time.DateOnly, rest[:10]); err != nil {
-		return "", false
-	}
-	q, ok := strings.CutPrefix(rest[10:], " ASK:")
+	q, ok := strings.CutPrefix(e.Text, "ASK:")
 	return strings.TrimSpace(q), ok
 }
 

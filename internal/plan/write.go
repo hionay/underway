@@ -18,7 +18,10 @@ import (
 
 var SlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// Template is the file `underway new` writes: repo, title, why, date.
+// logTime is how a Log entry's time is written. Entries from before it have only the date.
+const logTime = "2006-01-02 15:04"
+
+// Template is the file `underway new` writes: repo, title, why, time.
 // An empty why gives the same bytes as `plan`.
 const Template = "---\nstatus: draft\nrepo: %s\nprs: []\nblocked_by: []\n---\n# %s\n\n## Why\n\n%s## Log\n- %s Captured.\n"
 
@@ -47,7 +50,7 @@ func Create(root, project, slug, title, why, repo string, now time.Time) (string
 	if why = strings.TrimSpace(why); why != "" {
 		why += "\n\n"
 	}
-	_, err = fmt.Fprintf(w, Template, repo, title, why, now.Format(time.DateOnly))
+	_, err = fmt.Fprintf(w, Template, repo, title, why, now.Format(logTime))
 	return f, errors.Join(err, w.Close())
 }
 
@@ -141,10 +144,10 @@ func edit(path string, fn func(lines []string, end int, top *yaml.Node) ([]strin
 	})
 }
 
-// AppendLog adds "- YYYY-MM-DD text" as the last line of the ## Log section,
+// AppendLog adds "- YYYY-MM-DD HH:MM text" as the last line of the ## Log section,
 // creating the section at the end of the file if there is none.
 func AppendLog(path string, now time.Time, text string) error {
-	entry := "- " + now.Format(time.DateOnly) + " " + strings.Join(strings.Fields(text), " ")
+	entry := "- " + now.Format(logTime) + " " + strings.Join(strings.Fields(text), " ")
 	return rewrite(path, func(s string) (string, error) {
 		lines := strings.Split(s, "\n")
 		at, f := -1, fence("") // at: insert index, after the Log section's last non-blank line

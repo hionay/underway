@@ -26,7 +26,7 @@ const usage = `usage:
   underway ls [project] [-a] [--json]
                                 list plans with their PR states and what needs you; -a adds done
                                 and dropped, --json prints one array for scripts
-  underway log <plan> <text...> add a dated line to the plan's Log
+  underway log <plan> <text...> add a line with the date and time to the plan's Log
   underway status <plan> draft|active
                                 set the status; ready, done and dropped are yours, in the TUI
   underway new <slug> [title]   create a draft plan and print its path

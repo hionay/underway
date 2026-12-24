@@ -1503,13 +1503,23 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 			md = append(md, "## "+st[0]+"\n\n"+st[1])
 		}
 	}
-	if t := p.Section("Log"); t != "" {
-		lines := strings.Split(t, "\n")
-		lines = lines[max(0, len(lines)-logTail):]
-		md = append(md, "## Log\n\n"+strings.Join(lines, "\n"))
-	}
-	if s := strings.Join(md, "\n\n"); strings.TrimSpace(s) != "" {
-		content += m.renderMarkdown(tidy(s), w) + "\n"
+	body, log := tidy(strings.Join(md, "\n\n")), p.Section("Log")
+	if strings.TrimSpace(body+log) != "" {
+		now := time.Now()
+		content += m.cached(body+"\x00"+log+"\x00"+now.Format(time.DateOnly), w, func() string {
+			var parts []string
+			// The Log's entries are rendered one by one, so each piece gets every link definition.
+			es := p.Entries()
+			_, defs := splitDefs(body)
+			defs += logDefs(es)
+			if strings.TrimSpace(body) != "" {
+				parts = append(parts, m.renderMarkdown(m.withDefs(body, defs), w, false))
+			}
+			if log != "" {
+				parts = append(parts, m.renderMarkdown("## Log", w, false), m.timeline(es, w, now, defs))
+			}
+			return strings.Join(parts, "\n\n")
+		}) + "\n"
 	}
 	if tail != "" {
 		lines := strings.Split(strings.TrimRight(tail, "\n"), "\n")
@@ -1576,7 +1586,7 @@ func tidyText(s string) string {
 	return strings.Join(words, " ")
 }
 
-// mdCache holds one Glamour render; its inputs fix the output.
+// mdCache holds the last rendered detail body; its inputs fix the output.
 type mdCache struct {
 	in    string
 	w     int
@@ -1584,14 +1594,23 @@ type mdCache struct {
 	out   string
 }
 
-// renderMarkdown renders md with Glamour at width w, cached because renderDetail runs on
-// every reload and pane tick. On an error it falls back to the raw text, wrapped.
-func (m *Model) renderMarkdown(md string, w int) string {
+// cached returns render's output for in at width w, kept because renderDetail runs on every
+// reload and pane tick. in must name everything render depends on besides w and the theme.
+func (m *Model) cached(in string, w int, render func() string) string {
+	if m.pal == nil || m.md == nil { // no theme yet: the plain text must not outlive it
+		return render()
+	}
+	if c := m.md; c.in != in || c.w != w || c.light != m.light || c.out == "" {
+		*m.md = mdCache{in: in, w: w, light: m.light, out: render()}
+	}
+	return m.md.out
+}
+
+// renderMarkdown renders md with Glamour at width w, in the dim colour if dim is set.
+// On an error it falls back to the raw text, wrapped.
+func (m *Model) renderMarkdown(md string, w int, dim bool) string {
 	if m.pal == nil { // background unknown: either Glamour style could be unreadable, so stay plain
 		return lipgloss.NewStyle().Width(w).Render(md)
-	}
-	if c := m.md; c != nil && c.in == md && c.w == w && c.light == m.light && c.out != "" {
-		return c.out
 	}
 	s := styles.DarkStyleConfig
 	if m.light {
@@ -1599,6 +1618,10 @@ func (m *Model) renderMarkdown(md string, w int) string {
 	}
 	margin := uint(0) // line up with the header and pane at column 0
 	s.Document.Margin = &margin
+	if dim {
+		c := hex(m.pal.dim)
+		s.Document.Color = &c
+	}
 	acc, blueHex, yes := hex(m.pal.accent), hex(m.pal.blue), true
 	for _, h := range []*gansi.StyleBlock{&s.H1, &s.H2, &s.H3, &s.H4, &s.H5, &s.H6} {
 		h.Prefix, h.Suffix, h.BackgroundColor, h.Color, h.Bold = "", "", nil, &acc, &yes
@@ -1616,11 +1639,7 @@ func (m *Model) renderMarkdown(md string, w int) string {
 	if err != nil {
 		return lipgloss.NewStyle().Width(w).Render(md)
 	}
-	out = strings.Trim(out, "\n") // not TrimSpace: Glamour pads lines with spaces
-	if m.md != nil {
-		*m.md = mdCache{in: md, w: w, light: m.light, out: out}
-	}
-	return out
+	return strings.Trim(out, "\n") // not TrimSpace: Glamour pads lines with spaces
 }
 
 func (m Model) View() tea.View {
