@@ -45,6 +45,8 @@ func TestNeed(t *testing.T) {
 		{"invalid beats close", plan.Plan{Status: plan.Invalid, Repo: "o/r", PRs: []string{"1"}}, st(merged), nil, "fix front matter"},
 		{"ci beats changes", one, st(ghpr.PR{State: "OPEN", Checks: "fail", Review: "CHANGES_REQUESTED"}), nil, "ci failed"},
 		{"asks", withLog(one, "- 2026-12-09 ASK: x or y?"), nil, nil, "agent asks"},
+		{"asks with a time", withLog(one, "- 2026-12-09 14:32 ASK: x or y?"), nil, nil, "agent asks"},
+		{"answered with a time", withLog(one, "- 2026-12-09 14:32 ASK: x?\n- 2026-12-09 14:40 ANSWER: x"), nil, nil, ""},
 		{"asks beats close", withLog(one, "- 2026-12-09 ASK: x or y?"), st(merged), nil, "agent asks"},
 		{"asks ready", withLog(plan.Plan{Status: "ready"}, "- 2026-12-09 ASK: x?"), nil, nil, "agent asks"},
 		{"asks draft", withLog(plan.Plan{Status: "draft"}, "- 2026-12-09 ASK: x?"), nil, nil, ""},

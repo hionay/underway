@@ -174,3 +174,43 @@ func TestCreated(t *testing.T) {
 		t.Errorf("x: %+v", x)
 	}
 }
+
+func TestEntries(t *testing.T) {
+	p := Plan{Body: "## Log\nintro\n- 2026-01-02 date only\n- 2026-01-03 14:32 with a time\n  more\n```\n- 2026-01-04 in a fence\n```\n" +
+		"- 2026-01-05 25:99 bad time\n- 2026-01-055 no date\n- 2026-01-06\n"}
+	at := func(d, h, m int) time.Time { return time.Date(2026, 1, d, h, m, 0, 0, time.Local) }
+	want := []Entry{
+		{Text: "intro"},
+		{Time: at(2, 0, 0), Text: "date only"},
+		{Time: at(3, 14, 32), Clock: true, Text: "with a time\n  more\n```\n- 2026-01-04 in a fence\n```"},
+		{Time: at(5, 0, 0), Text: "25:99 bad time\n- 2026-01-055 no date"},
+		{Time: at(6, 0, 0)},
+	}
+	got := p.Entries()
+	if len(got) != len(want) {
+		t.Fatalf("got %d entries: %+v", len(got), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if got := (Plan{Body: "# T\n"}).Entries(); len(got) != 0 {
+		t.Errorf("no Log: %+v", got)
+	}
+}
+
+// TestTouchedTime: a time in the last entry reaches Touched, so same-day plans sort by it.
+func TestTouchedTime(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "x.md")
+	if err := os.WriteFile(f, []byte("## Log\n- 2026-03-04 a\n- 2026-03-04 14:32 b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(filepath.Dir(f), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 3, 4, 14, 32, 0, 0, time.Local); !p.Touched.Equal(want) || !p.Created.Equal(want.Add(-14*time.Hour-32*time.Minute)) {
+		t.Errorf("created %v, touched %v", p.Created, p.Touched)
+	}
+}

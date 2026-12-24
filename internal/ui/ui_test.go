@@ -144,7 +144,7 @@ func TestLiveReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Close()
-	wait("2026\u201101\u201103", 8*time.Second) // one word: glamour puts escape codes around spaces
+	wait("2026-01-03", 8*time.Second) // the new entry's day heading
 	if got := len(r.Calls()); got != calls {
 		t.Errorf("reload made %d gh calls", got-calls)
 	}
@@ -433,7 +433,7 @@ func TestDetailMarkdown(t *testing.T) {
 			t.Errorf("raw markdown %q left in:\n%s", bad, c)
 		}
 	}
-	for _, want := range []string{"bold", "echo hi", "Alpha one", "alpha/active · o/r", "blocked by other", "PRs #1 …  #2 …", "Log", "2026\u201101\u201101 a"} {
+	for _, want := range []string{"bold", "echo hi", "Alpha one", "alpha/active · o/r", "blocked by other", "PRs #1 …  #2 …", "Log", " · 2026-01-01"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("missing %q in:\n%s", want, c)
 		}

@@ -66,7 +66,7 @@ Plans that need you come first, with a tag that says why:
 | Tag | Meaning |
 |-----|---------|
 | `run` | ready, and every `blocked_by` plan is `done` |
-| `agent asks` | the last Log line is `- YYYY-MM-DD ASK: <question>`; `i` answers it |
+| `agent asks` | the last Log line is `- YYYY-MM-DD HH:MM ASK: <question>`; `i` answers it |
 | `ci failed` / `changes requested` | on an open PR |
 | `close` | active, every PR merged or closed, at least one merged |
 | `hand over` | active, and its agent's context is at `handover_tokens` or more (default 150000) |

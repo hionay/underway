@@ -14,6 +14,7 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 - `n` also takes an optional idea for `## Why`. `e` opens the plan in `$EDITOR`.
 - `g` checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists.
 - `s` sends `/steward` to the agent's pane.
+- The detail view shows the last 10 Log entries, newest first and grouped by day. An entry's first sentence (up to 80 characters) is its headline; the rest is dimmed. Entries written without a time show only their day.
 - `i` answers an `ASK:`. The answer is added to the Log as `ANSWER:`, then sent to the plan's pane if it has one.
 - `h`: the agent writes a Log line and stops; underway then starts a fresh pane that continues from it.
 - The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
@@ -104,7 +105,7 @@ Under another agent, actions without a prompt for it are refused. `g` runs the p
 
 ```sh
 underway ls [project] [-a] [--json]  # one line per plan with PR states and what needs you; -a adds done and dropped
-underway log <plan> <text...>    # add a dated line to the plan's Log
+underway log <plan> <text...>    # add a line with the date and time to the plan's Log
 underway status <plan> <status>  # set draft or active; ready, done and dropped are refused
 underway new <slug> [title...]   # create a draft, print its path
 underway install-skills [-f]     # install or update the skills

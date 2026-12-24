@@ -11,7 +11,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite testdata/write/*.golden")
 
-var day = time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+var day = time.Date(2026, 12, 8, 9, 5, 0, 0, time.UTC)
 
 // Each fixture gets SetStatus, AddPR (twice, the second a no-op) and AppendLog;
 // the golden file is the result, so any byte changed outside those lines shows in its diff.
@@ -84,7 +84,7 @@ func TestCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(f)
-	want := "---\nstatus: draft\nrepo: o/r\nprs: []\nblocked_by: []\n---\n# My title\n\n## Why\n\n## Log\n- 2026-12-08 Captured.\n"
+	want := "---\nstatus: draft\nrepo: o/r\nprs: []\nblocked_by: []\n---\n# My title\n\n## Why\n\n## Log\n- 2026-12-08 09:05 Captured.\n"
 	if string(b) != want {
 		t.Fatalf("got %q", b)
 	}
@@ -93,7 +93,7 @@ func TestCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(f)
-	if want := "# Idea\n\n## Why\n\nline one\nline two\n\n## Log\n- 2026-12-08 Captured.\n"; !strings.HasSuffix(string(b), want) {
+	if want := "# Idea\n\n## Why\n\nline one\nline two\n\n## Log\n- 2026-12-08 09:05 Captured.\n"; !strings.HasSuffix(string(b), want) {
 		t.Fatalf("with why: got %q", b)
 	}
 	if _, err := Create(root, "proj", "my-slug", "x", "", "", day); err == nil {

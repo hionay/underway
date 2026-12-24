@@ -257,7 +257,7 @@ func TestSend(t *testing.T) {
 const hold = `"$@" || { printf '\nexited %d, press Enter to close' $?; read _; }`
 
 func TestAnswer(t *testing.T) {
-	now := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 3, 4, 9, 5, 0, 0, time.UTC)
 	const ls = `{"blocks":[{"block_id":"block:9","label":"proj/s"}]}`
 	for _, tc := range []struct {
 		name, blocks string
@@ -286,7 +286,7 @@ func TestAnswer(t *testing.T) {
 			if sent != tc.sent || (err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err) {
 				t.Errorf("got %v %v", sent, err)
 			}
-			if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "- 2026-03-04 ANSWER: x, please\n") {
+			if b, _ := os.ReadFile(path); !strings.HasSuffix(string(b), "- 2026-03-04 09:05 ANSWER: x, please\n") {
 				t.Errorf("log: %q", b)
 			}
 			calls := r.Calls()
