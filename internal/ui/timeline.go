@@ -34,7 +34,7 @@ func (m *Model) timeline(es []plan.Entry, w int, now time.Time, defs string) str
 			day = d
 			b.WriteString(strong.Render(d) + "\n")
 		}
-		head, rest := tidy(e.Text), ""
+		head, rest := tidy(entryText(e)), ""
 		if m.pal != nil { // the plain text keeps its definitions where they are
 			head, _ = splitDefs(head)
 		}
@@ -76,6 +76,28 @@ func dayTitle(t, now time.Time) string {
 	return ago(t, now) + " · " + date
 }
 
+// entryText is e's text as markdown of its own.
+func entryText(e plan.Entry) string {
+	if e.Time.IsZero() { // no bullet above it
+		return e.Text
+	}
+	return unindent(e.Text)
+}
+
+// logDefs is every link reference definition in the entries.
+func logDefs(es []plan.Entry) string {
+	var b strings.Builder
+	for _, e := range es {
+		_, defs := splitDefs(entryText(e))
+		b.WriteString(defs)
+	}
+	return b.String()
+}
+
+// linkDef matches a whole link reference definition: a destination and maybe a quoted title.
+// refDef also takes footnotes and "[Note]: some text", which Glamour prints as text.
+var linkDef = regexp.MustCompile(`^ {0,3}\[[^\]^][^\]]*\]:\s*(<[^>]*>|\S+)(\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*$`)
+
 // splitDefs takes the link reference definitions outside code fences out of md, one per line.
 func splitDefs(md string) (rest, defs string) {
 	var keep []string
@@ -89,7 +111,7 @@ func splitDefs(md string) (rest, defs string) {
 			}
 		case strings.HasPrefix(t, "```"), strings.HasPrefix(t, "~~~"):
 			fence = t[:3]
-		case refDef.MatchString(l):
+		case linkDef.MatchString(l):
 			defs += t + "\n"
 			continue
 		}
@@ -98,12 +120,13 @@ func splitDefs(md string) (rest, defs string) {
 	return strings.Join(keep, "\n"), defs
 }
 
-// withDefs adds link reference definitions to md. Glamour hides them; the plain text would not.
+// withDefs puts link reference definitions above md, where an unclosed fence can't swallow them.
+// Glamour hides them; the plain text would not.
 func (m *Model) withDefs(md, defs string) string {
 	if m.pal == nil || defs == "" {
 		return md
 	}
-	return md + "\n\n" + defs
+	return defs + "\n" + md
 }
 
 // blockStart matches a line that starts a markdown block, so it does not continue a paragraph.
@@ -124,7 +147,6 @@ func headline(text string) (head, rest string) {
 		}
 		line, more = strings.TrimRight(line, " ")+" "+strings.TrimSpace(next), after
 	}
-	more = dedent(more)
 	if utf8.RuneCountInString(line) <= headMax {
 		return line, more
 	}
@@ -149,17 +171,12 @@ func closed(s string) bool {
 	return n("`")%2 == 0 && n("**")%2 == 0 && n("*")%2 == 0 && n("(") == n(")") && n("[") == n("]")
 }
 
-// dedent removes the indent all non-blank lines share, which put them under their bullet.
-func dedent(s string) string {
+// unindent takes the two columns that put lines under their "- " bullet off every line but the
+// first, so an entry's text reads as markdown of its own.
+func unindent(s string) string {
 	lines := strings.Split(s, "\n")
-	least := -1
-	for _, l := range lines {
-		if t := strings.TrimLeft(l, " "); t != "" && (least < 0 || len(l)-len(t) < least) {
-			least = len(l) - len(t)
-		}
-	}
-	for i, l := range lines {
-		lines[i] = l[min(max(least, 0), len(l)):]
+	for i, l := range lines[1:] {
+		lines[i+1] = l[min(2, len(l)-len(strings.TrimLeft(l, " "))):]
 	}
 	return strings.Join(lines, "\n")
 }

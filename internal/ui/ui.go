@@ -1509,13 +1509,14 @@ func (m *Model) detailContent(p plan.Plan, w int, tail string) string {
 		content += m.cached(body+"\x00"+log+"\x00"+now.Format(time.DateOnly), w, func() string {
 			var parts []string
 			// The Log's entries are rendered one by one, so each piece gets every link definition.
-			_, bodyDefs := splitDefs(body)
-			_, logDefs := splitDefs(log)
+			es := p.Entries()
+			_, defs := splitDefs(body)
+			defs += logDefs(es)
 			if strings.TrimSpace(body) != "" {
-				parts = append(parts, m.renderMarkdown(m.withDefs(body, logDefs), w, false))
+				parts = append(parts, m.renderMarkdown(m.withDefs(body, defs), w, false))
 			}
 			if log != "" {
-				parts = append(parts, m.renderMarkdown("## Log", w, false), m.timeline(p.Entries(), w, now, bodyDefs+logDefs))
+				parts = append(parts, m.renderMarkdown("## Log", w, false), m.timeline(es, w, now, defs))
 			}
 			return strings.Join(parts, "\n\n")
 		}) + "\n"

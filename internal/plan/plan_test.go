@@ -214,3 +214,35 @@ func TestTouchedTime(t *testing.T) {
 		t.Errorf("created %v, touched %v", p.Created, p.Touched)
 	}
 }
+
+// TestEntriesOpenFence: an unclosed fence inside an entry ends with it, as in markdown.
+func TestEntriesOpenFence(t *testing.T) {
+	for _, open := range []string{"  ```sh\n  x", "- ```sh\n  x"} {
+		p := Plan{Body: "## Log\n- 2026-12-20 a\n" + open + "\n- 2026-12-21 b\n  ```\n  y\n  ```\n- 2026-12-22 c\n"}
+		if es := p.Entries(); len(es) != 3 || es[2].Text != "c" {
+			t.Errorf("%q: %+v", open, es)
+		}
+	}
+}
+
+// TestTouchedDateOnly: a date-only entry does not take back the time of one before it that day.
+func TestTouchedDateOnly(t *testing.T) {
+	at := func(d, h, m int) time.Time { return time.Date(2026, 3, d, h, m, 0, 0, time.Local) }
+	for log, want := range map[string]time.Time{
+		"- 2026-03-04 14:32 a\n- 2026-03-04 b\n":       at(4, 14, 32),
+		"- 2026-03-04 14:32 a\n- 2026-03-05 b\n":       at(5, 0, 0),
+		"- 2026-03-04 14:32 a\n- 2026-03-04 09:00 b\n": at(4, 9, 0),
+	} {
+		f := filepath.Join(t.TempDir(), "x.md")
+		if err := os.WriteFile(f, []byte("## Log\n"+log), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Load(filepath.Dir(f), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !p.Touched.Equal(want) {
+			t.Errorf("%q: touched %v, want %v", log, p.Touched, want)
+		}
+	}
+}

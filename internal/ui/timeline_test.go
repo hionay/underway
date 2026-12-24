@@ -25,10 +25,10 @@ func TestHeadline(t *testing.T) {
 		{long + ". x", long + ". x", ""},                                            // nothing to cut at in time
 		{"ASK: this one? " + long, "ASK: this one? " + long, ""},
 		{"ANSWER: yes. " + long, "ANSWER: yes. " + long, ""},
-		{"Steps\n   1. a\n      b\n   2. c", "Steps", "1. a\n   b\n2. c"},
-		{"Done. " + long + "\n  - a", "Done.", strings.TrimSpace(long) + "\n- a"},
+		{"Steps\n   1. a\n      b\n   2. c", "Steps", "   1. a\n      b\n   2. c"},
+		{"Done. " + long + "\n  - a", "Done.", strings.TrimSpace(long) + "\n  - a"},
 		{"Rebased after the merge of\n  PR 19; " + long, "Rebased after the merge of PR 19;", strings.TrimSpace(long)}, // hard-wrapped
-		{"Left\n\n  a", "Left", "\na"},
+		{"Left\n\n  a", "Left", "\n  a"},
 		{"", "", ""},
 	} {
 		if head, rest := headline(tc.in); head != tc.head || rest != tc.rest {
@@ -116,13 +116,27 @@ func TestTimelineMarkdown(t *testing.T) {
 	}
 	const url = "https://example.com/run"
 	for name, got := range map[string]string{
-		"defined in a later entry": show("w", "- 2026-12-20 see [the run][1]\n- 2026-12-24 14:00 done\n\n[1]: "+url),
-		"defined in the entry":     show("w", "- 2026-12-20 see [the run][1]\n\n  [1]: "+url),
-		"defined in Why":           show("w\n\n[1]: "+url, "- 2026-12-20 see [the run][1]"),
-		"used in Why":              show("see [the run][1]", "- 2026-12-20 a\n\n[1]: "+url),
+		"defined in a later entry":     show("w", "- 2026-12-20 see [the run][1]\n- 2026-12-24 14:00 done\n\n[1]: "+url),
+		"defined in the entry":         show("w", "- 2026-12-20 see [the run][1]\n\n  [1]: "+url),
+		"defined four spaces deep":     show("w", "- 2026-12-20 see [the run][1]\n\n    [1]: "+url),
+		"defined before an open fence": show("w\n\n[1]: "+url, "- 2026-12-20 see [the run][1]\n  ```\n  x"),
+		"defined in Why":               show("w\n\n[1]: "+url, "- 2026-12-20 see [the run][1]"),
+		"used in Why":                  show("see [the run][1]", "- 2026-12-20 a\n\n[1]: "+url),
 	} {
 		if strings.Contains(got, "[1]") || strings.Count(got, url) != 1 {
 			t.Errorf("%s: link not resolved:\n%s", name, got)
+		}
+	}
+	for _, text := range []string{"[^1]: See the docs page", "[Note]: remember to deploy it"} {
+		for _, got := range []string{show(text, "- 2026-12-20 a\n- 2026-12-21 b"), show("w", "- 2026-12-20 a\n\n  "+text+"\n- 2026-12-21 b")} {
+			if strings.Count(got, text) != 1 {
+				t.Errorf("%q should show once:\n%s", text, got)
+			}
+		}
+	}
+	for _, head := range []string{"ASK: which one?", strings.Repeat("word ", 20)} {
+		if got := show("w", "- 2026-12-20 "+head+"\n    - option a\n    - option b"); !strings.Contains(got, "• option a") || !strings.Contains(got, "• option b") {
+			t.Errorf("a deep sub-list ran together:\n%s", got)
 		}
 	}
 	got := show("w", "| PR | state |\n|----|-------|\n| 1 | open |\n\n- 2026-12-24 14:00 x")

@@ -29,7 +29,8 @@ type Plan struct {
 	// Created is the time of the first dated Log entry (midnight if it has only a date), else the file's mtime;
 	// zero when the file could not be read.
 	Created time.Time
-	// Touched is the time of the last dated Log entry, else Created.
+	// Touched is the time of the last dated Log entry, or of an earlier one that day if the last
+	// has only a date, else Created.
 	Touched time.Time
 }
 
@@ -112,7 +113,9 @@ func Load(root, path string) (Plan, error) {
 		if p.Created.IsZero() {
 			p.Created = e.Time
 		}
-		p.Touched = e.Time
+		if e.Clock || e.Time.Format(time.DateOnly) != p.Touched.Format(time.DateOnly) {
+			p.Touched = e.Time
+		}
 	}
 	if p.Created.IsZero() {
 		if fi, err := os.Stat(path); err == nil {
@@ -253,14 +256,16 @@ func (p Plan) Entries() []Entry {
 		return nil
 	}
 	var es []Entry
-	f := fence("")
+	f, inItem := fence(""), false // inItem: the open fence is inside a bullet and ends with it
 	for line := range strings.SplitSeq(log, "\n") {
 		line = strings.TrimRight(line, "\r")
-		if !f.step(line) {
-			if e, ok := ParseEntry(line); ok {
-				es = append(es, e)
-				continue
-			}
+		if e, ok := ParseEntry(line); ok && (f == "" || inItem) {
+			es = append(es, e)
+			f = ""
+			continue
+		}
+		if was := f; f.step(line) && was == "" {
+			inItem = strings.HasPrefix(line, "  ") || afterMarker(line) != line
 		}
 		if len(es) == 0 {
 			es = append(es, Entry{Text: line})
