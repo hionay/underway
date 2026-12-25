@@ -128,7 +128,7 @@ func AddWorktree(ctx context.Context, r run.Runner, checkout, slug string) error
 		base = "origin/HEAD"
 	}
 	path := filepath.Join(".claude", "worktrees", slug)
-	args := []string{"-C", checkout, "worktree", "add", "-b", Branch(slug), path, base}
+	args := []string{"-C", checkout, "worktree", "add", "--no-track", "-b", Branch(slug), path, base} // tracking main, a plain push could go there
 	if _, err := r.Output(ctx, "git", "-C", checkout, "rev-parse", "--verify", "--quiet", "refs/heads/"+Branch(slug)); err == nil {
 		args = []string{"-C", checkout, "worktree", "add", path, Branch(slug)} // branch kept after the worktree was removed
 	}

@@ -376,6 +376,10 @@ func TestAddWorktree(t *testing.T) {
 	if got, want := gitOut(t, Worktree(co, "m"), "rev-parse", "HEAD"), gitOut(t, co, "rev-parse", "origin/main"); got != want {
 		t.Errorf("based on %s, want origin/main %s", got, want)
 	}
+	// No upstream: with push.default = upstream a plain `git push` would go to main.
+	if out, err := exec.Command("git", "-C", co, "config", "branch.worktree-m.merge").Output(); err == nil {
+		t.Errorf("worktree-m tracks %s", out)
+	}
 }
 
 func TestHandover(t *testing.T) {
