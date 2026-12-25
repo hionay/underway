@@ -212,3 +212,57 @@ func TestHandoverTokens(t *testing.T) {
 		t.Errorf("template lacks handover_tokens:\n%s", b)
 	}
 }
+
+func TestSaveProjectKeepsFile(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"moved checkout", "[projects]\na = \"/a\"\n\"x\" = \"/old\" # mine\nb = \"/b\"\n", "[projects]\na = \"/a\"\n\"x\" = \"/new\" # mine\nb = \"/b\"\n"},
+		{"bare key, # in the path", "[projects]\n  x='/o#ld'\n", "[projects]\n\"x\" = \"/new\"\n"},
+		{"comment after the header", "[projects] # checkouts\na = \"/a\"\n", "[projects] # checkouts\n\"x\" = \"/new\"\na = \"/a\"\n"},
+		{"same key in another table", "[projects]\na = \"/a\"\n[agents.y]\ncmd = [\"y\"]\nx = \"/old\"\n", "[projects]\n\"x\" = \"/new\"\na = \"/a\"\n[agents.y]\ncmd = [\"y\"]\nx = \"/old\"\n"},
+		{"CRLF, replaced", "[projects]\r\nx = \"/old\"\r\n", "[projects]\r\n\"x\" = \"/new\"\r\n"},
+		{"CRLF, comment", "[projects]\r\nx = \"/old\" # c\r\n", "[projects]\r\n\"x\" = \"/new\" # c\r\n"},
+		{"CRLF, inserted", "[projects]\r\n", "[projects]\r\n\"x\" = \"/new\"\r\n"},
+		{"commented-out line", "[projects]\n# x = \"/old\"\n", "[projects]\n\"x\" = \"/new\"\n# x = \"/old\"\n"},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		os.WriteFile(path, []byte(c.in), 0o644)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(c.name, err)
+		}
+		if err := cfg.SaveProject("x", "/new"); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != c.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", c.name, b, c.want)
+		}
+		if cfg.Projects["x"] != "/new" {
+			t.Errorf("%s: projects %v", c.name, cfg.Projects)
+		}
+	}
+}
+
+// A config linked from a dotfiles repo stays a link, and the file it points to gets the change.
+func TestSaveProjectSymlink(t *testing.T) {
+	real, link := filepath.Join(t.TempDir(), "real.toml"), filepath.Join(t.TempDir(), "config.toml")
+	os.WriteFile(real, []byte("[projects]\n"), 0o600)
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SaveProject("x", "/x"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(real); !strings.Contains(string(b), `"x" = "/x"`) {
+		t.Errorf("target: %s", b)
+	}
+	if fi, err := os.Stat(real); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("target's mode changed: %v %v", fi.Mode(), err)
+	}
+}
