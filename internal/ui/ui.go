@@ -212,7 +212,8 @@ func (m *Model) ctxRefresh() tea.Cmd {
 	var jobs []job
 	for _, p := range m.plans {
 		co := m.cfg.Projects[p.Project]
-		if _, _, ok := launch.PaneOf(m.panes, p); !ok || co == "" {
+		// only Claude writes transcripts: under another agent the newest one is an old session's
+		if _, agent, ok := launch.PaneOf(m.panes, p); !ok || agent != config.Claude || co == "" {
 			continue
 		}
 		if dir := launch.Worktree(co, p.Slug); dirExists(dir) {

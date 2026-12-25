@@ -390,3 +390,24 @@ func TestHeaderLongPRReasonKeepsTheRest(t *testing.T) {
 		t.Errorf("w=20: %q", h)
 	}
 }
+
+// Only Claude writes the transcripts read here: under another agent the newest one is an old session's.
+func TestCtxRefreshSkipsOtherAgents(t *testing.T) {
+	_, cfg := setup(t)
+	home, co := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	cfg.Projects = map[string]string{"alpha": co}
+	m := loaded(t, cfg, "alpha/active.md")
+	wt := launch.Worktree(co, "active")
+	proj := filepath.Join(home, ".claude", "projects", transcript.Escape(wt))
+	os.MkdirAll(wt, 0o755)
+	os.MkdirAll(proj, 0o755)
+	os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(`{"type":"assistant","message":{"usage":{"input_tokens":170000}}}`+"\n"), 0o644)
+	for label, want := range map[string]int{"alpha/active": 1, "alpha/active@agy": 0} {
+		clear(m.panes)
+		m.panes[label] = "b1"
+		if msg := m.ctxRefresh()().(ctxMsg); len(msg.tokens) != want {
+			t.Errorf("%s: got %v, want %d sizes", label, msg.tokens, want)
+		}
+	}
+}
