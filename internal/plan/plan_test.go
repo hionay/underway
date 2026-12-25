@@ -246,3 +246,21 @@ func TestTouchedDateOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestBlockedByScalar: a plain blocked_by value is one blocker, not none.
+func TestBlockedByScalar(t *testing.T) {
+	for front, want := range map[string][]string{
+		"blocked_by: db-migration": {"db-migration"},
+		"blocked_by:":              nil,
+		"blocked_by: ~":            nil,
+		`blocked_by: ""`:           nil,
+		"blocked_by: []":           nil,
+		"blocked_by: [a, b]":       {"a", "b"},
+	} {
+		var p Plan
+		parseFront(&p, "---\nstatus: ready\n"+front+"\n---\n")
+		if p.Status != "ready" || !slices.Equal(p.BlockedBy, want) {
+			t.Errorf("%q: status %s blocked by %q, want %q", front, p.Status, p.BlockedBy, want)
+		}
+	}
+}
