@@ -107,15 +107,15 @@ func keyHints(s string) string {
 	return strings.Join(parts, faint.Render(" · "))
 }
 
-// header is the top line: the app name, or "underway › crumb", and on the right how many plans
+// header is the top line: the app name, its version except in the detail view, "› crumb", and on the right how many plans
 // need you, in faint text what the list holds, PR loading or staleness (see prStatus), a
-// non-default agent, auto-run's plan panes out of its cap while on, and the monthly retro. It drops the right side when both don't fit.
+// non-default agent, auto-run's plan panes out of its cap while on, and the monthly retro. When all of it
+// doesn't fit, the version goes first, then the right side.
 func (m Model) header(w int, crumb string) string {
-	left, styled := "underway", strong.Render("underway")
 	if crumb != "" {
-		left += " › " + crumb
-		styled += faint.Render(" › " + crumb)
+		crumb = " › " + crumb
 	}
+	left, styled := "underway"+crumb, strong.Render("underway")+faint.Render(crumb)
 	var parts []string
 	needs := ""
 	if m.detail == nil && m.help == nil {
@@ -185,7 +185,12 @@ func (m Model) header(w int, crumb string) string {
 			rw = ansi.StringWidth(right)
 		}
 	}
-	if (len(parts) == 0 && !m.retro) || lw+2+rw > w {
+	noRight := len(parts) == 0 && !m.retro
+	if v := " " + m.Version; m.Version != "" && (m.detail == nil || m.help != nil) && (lw+len(v)+2+rw <= w || noRight && lw+len(v) <= w) {
+		styled = strong.Render("underway") + faint.Render(v+crumb)
+		lw += len(v)
+	}
+	if noRight || lw+2+rw > w {
 		return styled
 	}
 	return styled + strings.Repeat(" ", w-lw-rw) + right

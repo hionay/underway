@@ -111,7 +111,7 @@ underway status <plan> <status>  # set draft or active; ready, done and dropped 
 underway new <slug> [title...]   # create a draft, print its path
 underway install-skills [-f]     # install or update the skills
 underway doctor                  # check git, gh, claude, Rex or tmux 3.0+, that the `underway` on PATH knows `log` and `status`, the skills, the config, each project path and the plans folder; exits 1 on a failure
-underway version                 # print the version (also -v and --version)
+underway version                 # print the version (also -v and --version); the TUI shows it in its header
 ```
 
 `ls` ends a line with `  <- <tag>` when the plan needs you, using the TUI's tags. It can't see panes, so `no log line` never shows there. Any other flag is an error.

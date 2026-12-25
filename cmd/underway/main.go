@@ -21,6 +21,17 @@ import (
 // version is set by release builds: -ldflags "-X main.version=v1.2.3".
 var version string
 
+// buildVersion is version, else what go install recorded, else "(devel)".
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
+		return bi.Main.Version
+	}
+	return "(devel)"
+}
+
 const usage = `usage:
   underway                      start the TUI
   underway ls [project] [-a] [--json]
@@ -50,6 +61,7 @@ func mainErr(args []string) error {
 			return err
 		}
 		m := ui.New(cfg, r)
+		m.Version = buildVersion()
 		if dir, derr := skills.Dir(); derr == nil {
 			m.StaleSkills = skills.AnyMissing(skills.FS, dir)
 		}
@@ -83,14 +95,7 @@ func mainErr(args []string) error {
 		}
 		return doctor(context.Background(), os.Stdout, r, skills.FS, dest, config.Path())
 	case "version", "-v", "--version":
-		v := version
-		if v == "" {
-			v = "(devel)"
-			if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
-				v = bi.Main.Version // set by go install
-			}
-		}
-		fmt.Println("underway", v)
+		fmt.Println("underway", buildVersion())
 		return nil
 	case "-h", "--help", "help":
 		fmt.Print(usage)

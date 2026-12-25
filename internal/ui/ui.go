@@ -310,7 +310,8 @@ type Model struct {
 	submit    func(m *Model) tea.Cmd
 	formFit   func(m Model) // refits the open form's fields to the window, nil when they need none
 
-	StaleSkills bool // set by main at startup: a skill underway's actions call is not installed
+	StaleSkills bool   // set by main at startup: a skill underway's actions call is not installed
+	Version     string // set by main at startup, shown in the header
 
 	agent string // agent for new-pane actions, switched with tab; never saved
 

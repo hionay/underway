@@ -411,3 +411,31 @@ func TestCtxRefreshSkipsOtherAgents(t *testing.T) {
 		}
 	}
 }
+
+// TestHeaderVersion: the list and help screens show the version, which gives way before the
+// right side does.
+func TestHeaderVersion(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	m.Version = "v1.2.3"
+	if h := ansi.Strip(m.header(80, "")); !strings.HasPrefix(h, "underway v1.2.3 ") || !strings.Contains(h, "plans") || ansi.StringWidth(h) != 80 {
+		t.Errorf("list: %q", h)
+	}
+	if h := ansi.Strip(m.header(80, "by project")); !strings.HasPrefix(h, "underway v1.2.3 › by project ") || ansi.StringWidth(h) != 80 {
+		t.Errorf("by project: %q", h)
+	}
+	d, _ := press(m, "enter")
+	if h := ansi.Strip(d.header(80, "alpha/active")); !strings.HasPrefix(h, "underway › alpha/active") || strings.Contains(h, "v1.2.3") {
+		t.Errorf("detail: %q", h)
+	}
+	m.Version = ""
+	full := len([]rune(strings.Join(strings.Fields(ansi.Strip(m.header(80, ""))), " "))) + 1 // two columns between the sides
+	m.Version = "v1.2.3"
+	if h := ansi.Strip(m.header(full, "")); strings.Contains(h, "v1.2.3") || !strings.Contains(h, "plans") {
+		t.Errorf("narrow: %q", h)
+	}
+	m, _ = press(m, "?")
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "underway v1.2.3") {
+		t.Errorf("help:\n%s", v)
+	}
+}
