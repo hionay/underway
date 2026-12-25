@@ -18,7 +18,7 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 - The detail view shows the last 10 Log entries, newest first and grouped by day. An entry's first sentence (up to 80 characters) is its headline; the rest is dimmed. Entries written without a time show only their day.
 - `i` answers an `ASK:`. The answer is added to the Log as `ANSWER:`, then sent to the plan's pane if it has one.
 - `h`: the agent writes a `HANDOVER:` Log line and stops; underway then starts a fresh pane that continues from it. Other Log lines leave the pane open.
-- `c` finishes a plan: it sets it done, then removes its worktree and branch and closes its pane. `d` and `x` only set the status, and their popup says so when a worktree or pane would stay. `c` also cleans up a plan that is already done or dropped: `A` shows those.
+- `c` finishes a plan: it sets it done, then removes its worktree and branch and closes its pane. `d` and `x` only set the status, and their popup says so when a worktree or pane would stay. `z` takes the last status change back. `c` also cleans up a plan that is already done or dropped: `A` shows those.
 - The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 - On the 1st of the month the header says `m retro due`.
 - `/plan-implement` tells the agent to write the `ASK:` line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
@@ -44,6 +44,7 @@ Every few seconds underway reads the newest Claude transcript (`projects/<worktr
 | `enter` / click | detail view (click selects, a second click opens) |
 | `n` `e` `w` | new draft, edit, write with Claude |
 | `r` `d` `x` `u` | set ready, done, dropped, draft |
+| `z` | undo the last of those |
 | `g` `G` | run in a pane, in the background |
 | `a` `s` `v` `h` | focus pane, steward, review, hand over |
 | `c` | finish: set done and clean up, step by step |
@@ -57,7 +58,7 @@ Every few seconds underway reads the newest Claude transcript (`projects/<worktr
 | `tab` | switch agent |
 | `?` | all keys |
 
-Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d` `x` `u` ask in a popup first: `y` confirms, any other key cancels. Shift-drag selects text (Option-drag in some macOS terminals).
+Plan keys also work in the detail view, where `ctrl+u` / `ctrl+d` scroll. `r` `d` `x` `u` ask in a popup first: `y` confirms, any other key cancels. `z` puts the plan back to the exact status it had, `active` included, without asking. It goes one change back, until you quit, and does nothing when the status changed again since or `c` ran on the plan. Shift-drag selects text (Option-drag in some macOS terminals).
 
 ## Config
 
@@ -78,7 +79,7 @@ prompt = "Run the tests for {path} and fix what fails."
 api = "~/src/api"
 ```
 
-`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` overrides the fields it sets on the built-in one (`key = "w"` with `model = "opus"` is enough); `j k l f o q / ? n e r d x u g G a R A c h p i b` are taken. New-pane actions accept `effort` and `model`.
+`agent-pane` sends the prompt into the plan's running pane; `new-pane` starts a fresh Claude in the plan's worktree, or its checkout. `{slug}` and `{path}` come from the selected plan, `{plans}` is the plans folder. An action on `w`, `s`, `v` or `m` overrides the fields it sets on the built-in one (`key = "w"` with `model = "opus"` is enough); `j k l f o q / ? n e r d x u z g G a R A c h p i b` are taken. New-pane actions accept `effort` and `model`.
 
 ## Auto-run
 

@@ -338,7 +338,7 @@ func TestDetailKeys(t *testing.T) {
 		t.Fatalf("d in detail: open %v, confirm %q, view:\n%s", m.detail != nil, m.confirm, v)
 	}
 	m, cmd := press(m, "y")
-	if msg, ok := cmd().(doneMsg); !ok || msg.err != nil {
+	if msg, ok := cmd().(statusMsg); !ok || msg.done.err != nil {
 		t.Errorf("y: %#v", msg)
 	}
 	if p, _ := plan.Load(root, path); p.Status != "done" || m.detail == nil {

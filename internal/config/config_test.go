@@ -92,6 +92,10 @@ prompt = "run the tests"
 	if _, err := Load(path); err == nil {
 		t.Error("action on the group-by key accepted")
 	}
+	os.WriteFile(path, []byte("[[actions]]\nkey = \"z\"\nprompt = \"x\"\nwhere = \"new-pane\"\n"), 0o644)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), `key "z" is taken`) {
+		t.Errorf("action on the undo key: %v", err)
+	}
 }
 
 func TestAgents(t *testing.T) {

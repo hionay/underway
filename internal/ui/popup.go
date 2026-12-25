@@ -86,18 +86,22 @@ func (m Model) overlay(s string) string {
 	return s
 }
 
-// statusOnly is the confirm popup's note that done and dropped clean nothing up, "" when
-// nothing would stay behind.
+// statusOnly is the confirm popup's note for done and dropped: what they leave behind, if
+// anything, and how to see the plan again. "" for other statuses.
 func (m Model) statusOnly() string {
-	left := m.leftovers(m.cur)
-	if len(left) == 0 || (m.confirm != "done" && m.confirm != "dropped") {
+	if m.confirm != "done" && m.confirm != "dropped" {
 		return ""
+	}
+	const hidden = "A shows done and dropped plans."
+	left := m.leftovers(m.cur)
+	if len(left) == 0 {
+		return "\n\n" + hidden
 	}
 	verb := " stays"
 	if len(left) > 1 {
 		verb = " stay"
 	}
-	return "\n\nStatus only: its " + strings.Join(left, " and ") + verb + ". c (finish) cleans up afterwards. A shows done and dropped plans."
+	return "\n\nStatus only: its " + strings.Join(left, " and ") + verb + ". c (finish) cleans up afterwards. " + hidden
 }
 
 // formBody is the form's view in at most h lines when it has a validation error or formFit. huh puts the

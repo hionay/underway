@@ -61,6 +61,7 @@ var (
 	keyDone    = key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "set done"))
 	keyDrop    = key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "set dropped"))
 	keyDraft   = key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "set draft"))
+	keyUndo    = key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "undo status change"))
 	keyRun     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "run in a pane"))
 	keyBg      = key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "run in background"))
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
@@ -98,6 +99,15 @@ type doneMsg struct {
 	info string
 	err  error
 }
+
+// statusMsg reports a finished status change; it is a doneMsg that also carries its undo, nil for none.
+type statusMsg struct {
+	done doneMsg
+	undo *undo
+}
+
+// undo is the last status change made here: z sets the plan back to from while its status is still to.
+type undo struct{ rel, path, from, to string }
 
 // infoMsg only sets the footer.
 type infoMsg doneMsg
@@ -304,6 +314,7 @@ type Model struct {
 	help      *viewport.Model        // non-nil while the help screen is open
 	footer    string                 // under the list, wrapped to its width: result or error
 	confirm   string                 // status the popup asks y for, for cur; "" when not confirming
+	undo      *undo                  // what z undoes, nil when nothing; in memory only
 	quitArmed bool                   // the quit popup is open: q while a handover waits
 	form      *huh.Form              // non-nil while a form is open
 	title     string                 // the open form's heading
@@ -770,6 +781,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.Update(msg.done)
 
+	case statusMsg:
+		m.undo = msg.undo
+		return m.Update(msg.done)
+
 	case stepMsg:
 		c := msg.c
 		if c == nil || c != m.closing {
@@ -871,9 +886,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.String() != "y" {
 				return m, nil
 			}
-			return m, func() tea.Msg {
-				return doneMsg{p.Rel + " set to " + st, plan.SetStatus(p.Path, st)}
-			}
+			m.undo = nil
+			return m, setStatusCmd(m.root, p, st)
 		}
 		if m.quitArmed {
 			m.quitArmed = false
@@ -904,6 +918,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keyAgent):
 			m.switchAgent()
 			return m, nil
+		case key.Matches(msg, keyUndo): // not in planKey: the change may have emptied the list
+			cmd := m.undoStatus()
+			return m, cmd
 		case key.Matches(msg, keyNew):
 			cmd := m.newPlanForm(it.p.Project) // own statement: it mutates m before m is returned
 			return m, cmd
@@ -1021,6 +1038,43 @@ func (m *Model) planKey(msg tea.KeyPressMsg, p plan.Plan) (tea.Cmd, bool) {
 		return m.runAction(a, p), true
 	}
 	return nil, false
+}
+
+// setStatusCmd sets p to st. The undo keeps the status the file had just before, which may
+// differ from p's; a plan with invalid front matter had none to go back to.
+func setStatusCmd(root string, p plan.Plan, st string) tea.Cmd {
+	return func() tea.Msg {
+		was, err := plan.Load(root, p.Path)
+		if err == nil {
+			err = plan.SetStatus(p.Path, st)
+		}
+		msg := statusMsg{done: doneMsg{p.Rel + " set to " + st, err}}
+		if err == nil && was.Status != plan.Invalid && was.Status != st {
+			msg.undo = &undo{p.Rel, p.Path, was.Status, st}
+			msg.done.info += " · z undo"
+		}
+		return msg
+	}
+}
+
+// undoStatus takes back the last status change, unless the plan's status changed again since.
+func (m *Model) undoStatus() tea.Cmd {
+	u, root := m.undo, m.root
+	if u == nil {
+		m.footer = "nothing to undo"
+		return nil
+	}
+	m.undo = nil
+	return func() tea.Msg {
+		now, err := plan.Load(root, u.path)
+		if err != nil {
+			return doneMsg{err: err}
+		}
+		if now.Status != u.to {
+			return doneMsg{info: u.rel + " is " + now.Status + " now, not " + u.to + ": not undone"}
+		}
+		return doneMsg{u.rel + " set back to " + u.from, plan.SetStatus(u.path, u.from)}
+	}
 }
 
 func (m *Model) openForm(title string, submit func(m *Model) tea.Cmd, fields ...huh.Field) tea.Cmd {
@@ -1369,6 +1423,9 @@ func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		c.err = nil
 		c.busy = true
+		if m.undo != nil && m.undo.rel == c.p.Rel { // z would reopen a plan whose worktree is gone
+			m.undo = nil
+		}
 		step := c.steps[c.next]
 		return m, func() tea.Msg { return stepMsg{c, step.Run(context.Background())} }
 	}
@@ -1451,6 +1508,9 @@ func (m Model) updateDetail(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keyAgent):
 		m.switchAgent()
 		return m, nil
+	case key.Matches(msg, keyUndo):
+		cmd := m.undoStatus()
+		return m, cmd
 	case key.Matches(msg, keyHelp):
 		m.openHelp()
 		return m, nil
