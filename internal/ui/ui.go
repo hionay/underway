@@ -135,8 +135,11 @@ type stepsMsg struct {
 	steps []launch.Step
 }
 
-// stepMsg reports one finished close step.
-type stepMsg struct{ err error }
+// stepMsg reports one finished close step of checklist c.
+type stepMsg struct {
+	c   *closing
+	err error
+}
 
 // handMsg reports a finished handover; it is a doneMsg that also clears the in-flight mark.
 type handMsg struct {
@@ -741,6 +744,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"exited (" + t.Label + ")", err} })
 
 	case stepsMsg:
+		if m.closing != nil { // c pressed twice: the open checklist may have a step running
+			return m, nil
+		}
 		if len(msg.steps) == 0 {
 			m.footer = msg.p.Slug + ": nothing left to close"
 			return m, nil
@@ -758,7 +764,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.Update(msg.done)
 
 	case stepMsg:
-		c := m.closing
+		c := msg.c
+		if c == nil || c != m.closing {
+			return m, nil
+		}
 		c.busy = false
 		if c.err = msg.err; c.err == nil {
 			c.next++
@@ -1332,7 +1341,7 @@ func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		c.err = nil
-		return m.Update(stepMsg{}) // counts as done: moves on, or finishes after the last step
+		return m.Update(stepMsg{c: c}) // counts as done: moves on, or finishes after the last step
 	case "enter", "y", "c":
 		if c.busy || (c.err != nil) != (msg.String() == "c") { // c retries a failed step, enter/y run the next one
 			return m, nil
@@ -1340,7 +1349,7 @@ func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.err = nil
 		c.busy = true
 		step := c.steps[c.next]
-		return m, func() tea.Msg { return stepMsg{step.Run(context.Background())} }
+		return m, func() tea.Msg { return stepMsg{c, step.Run(context.Background())} }
 	}
 	return m, nil
 }
