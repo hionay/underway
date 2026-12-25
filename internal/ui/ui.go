@@ -472,7 +472,8 @@ func (m *Model) debrief(ids map[string]string) {
 		}
 	}
 	for l := range m.live { // its plan is no longer loaded
-		if _, on := ids[l]; !on {
+		project, slug, _ := strings.Cut(l, "/")
+		if _, _, on := launch.PaneOf(ids, plan.Plan{Project: project, Slug: slug}); !on {
 			delete(m.live, l)
 		}
 	}

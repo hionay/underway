@@ -699,6 +699,28 @@ func TestDebriefActionPane(t *testing.T) {
 	}
 }
 
+// A pane of another agent is still open while its plan is hidden: the Log line it was first seen with stays.
+func TestDebriefHiddenPlanOtherAgent(t *testing.T) {
+	_, cfg := setup(t)
+	m := loaded(t, cfg, "alpha/active.md")
+	for _, label := range []string{"alpha/active", "alpha/active@agy"} {
+		ids := map[string]string{label: "b1"}
+		clear(m.live)
+		m.debrief(ids)
+		plans := m.plans
+		m.plans = nil // hidden: done or dropped
+		m.debrief(ids)
+		if _, ok := m.live["alpha/active"]; !ok {
+			t.Errorf("%s: pane forgotten while its plan is hidden", label)
+		}
+		m.debrief(nil)
+		if len(m.live) != 0 {
+			t.Errorf("%s: closed pane kept: %v", label, m.live)
+		}
+		m.plans = plans
+	}
+}
+
 // TestViewFitsSections: section box borders never push the view past the terminal height.
 func TestViewFitsSections(t *testing.T) {
 	_, cfg := setup(t)
