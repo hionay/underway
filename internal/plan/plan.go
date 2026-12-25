@@ -170,6 +170,9 @@ func parseFront(p *Plan, s string) string {
 	if fm.Repo.Kind == yaml.ScalarNode {
 		p.Repo = fm.Repo.Value
 	}
+	if n := fm.BlockedBy; n.Kind == yaml.ScalarNode && n.Tag != "!!null" && n.Value != "" {
+		p.BlockedBy = []string{n.Value}
+	}
 	for _, n := range fm.BlockedBy.Content {
 		if n.Kind == yaml.ScalarNode {
 			p.BlockedBy = append(p.BlockedBy, n.Value)

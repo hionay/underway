@@ -135,8 +135,11 @@ type stepsMsg struct {
 	steps []launch.Step
 }
 
-// stepMsg reports one finished close step.
-type stepMsg struct{ err error }
+// stepMsg reports one finished close step of checklist c.
+type stepMsg struct {
+	c   *closing
+	err error
+}
 
 // handMsg reports a finished handover; it is a doneMsg that also clears the in-flight mark.
 type handMsg struct {
@@ -309,7 +312,7 @@ type Model struct {
 	agent string // agent for new-pane actions, switched with tab; never saved
 
 	autoBusy bool            // an auto-run start is in flight
-	autoSkip map[string]bool // plan Rel -> its auto-run check or start failed; skipped until restart
+	autoSkip map[string]bool // plan Rel -> started, or its auto-run check failed; skipped until restart
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
@@ -741,6 +744,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.ExecProcess(c, func(err error) tea.Msg { return doneMsg{"exited (" + t.Label + ")", err} })
 
 	case stepsMsg:
+		if m.closing != nil { // c pressed twice: the open checklist may have a step running
+			return m, nil
+		}
 		if len(msg.steps) == 0 {
 			m.footer = msg.p.Slug + ": nothing left to close"
 			return m, nil
@@ -758,7 +764,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.Update(msg.done)
 
 	case stepMsg:
-		c := m.closing
+		c := msg.c
+		if c == nil || c != m.closing {
+			return m, nil
+		}
 		c.busy = false
 		if c.err = msg.err; c.err == nil {
 			c.next++
@@ -1103,17 +1112,26 @@ func (m *Model) askArgs(a argsMsg) tea.Cmd {
 	if a.ag.Name == config.Claude {
 		in.Placeholder("e.g. --model sonnet")
 	}
-	r := m.r
-	return m.openForm("Run "+a.p.Slug+" "+how, func(*Model) tea.Cmd {
+	r, root := m.r, m.root
+	return m.openForm("Run "+a.p.Slug+" "+how, func(m *Model) tea.Cmd {
+		m.autoSkip[a.p.Rel] = true // until its pane or worktree exists, auto-run would see it as free
 		// shortcut: split on spaces, so a quoted value with spaces breaks; use a shell-words splitter if that is ever needed.
 		args := strings.Fields(extra)
 		return func() tea.Msg {
+			// again: while the form was open the plan may have changed, or auto-run started it
+			p, err := plan.Load(root, a.p.Path)
+			if err != nil {
+				return infoMsg{err: err}
+			}
+			if err := launch.Check(context.Background(), r, root, p, a.checkout); err != nil {
+				return infoMsg{err: err}
+			}
 			if a.ag.Name != config.Claude {
-				if err := launch.AddWorktree(context.Background(), r, a.checkout, a.p.Slug); err != nil {
+				if err := launch.AddWorktree(context.Background(), r, a.checkout, p.Slug); err != nil {
 					return infoMsg{err: err}
 				}
 			}
-			return startMsg{launch.Run(a.p, a.checkout, a.ag, a.bg, args)}
+			return startMsg{launch.Run(p, a.checkout, a.ag, a.bg, args)}
 		}
 	}, in)
 }
@@ -1186,8 +1204,8 @@ func prRef(pr string) string {
 // answerLines is the height of the answer's input, less in a short window.
 const answerLines = 4
 
-// answerForm asks for the answer to p's ASK. Not while a handover of p waits: it closes the
-// pane on the plan's next Log line, which the answer would be.
+// answerForm asks for the answer to p's ASK. Not while a handover of p waits: the agent was
+// told to stop, and its pane closes on the handover line.
 func (m *Model) answerForm(p plan.Plan) tea.Cmd {
 	q, ok := tag.Question(p)
 	if !ok {
@@ -1332,7 +1350,7 @@ func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		c.err = nil
-		return m.Update(stepMsg{}) // counts as done: moves on, or finishes after the last step
+		return m.Update(stepMsg{c: c}) // counts as done: moves on, or finishes after the last step
 	case "enter", "y", "c":
 		if c.busy || (c.err != nil) != (msg.String() == "c") { // c retries a failed step, enter/y run the next one
 			return m, nil
@@ -1340,7 +1358,7 @@ func (m Model) updateClose(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.err = nil
 		c.busy = true
 		step := c.steps[c.next]
-		return m, func() tea.Msg { return stepMsg{step.Run(context.Background())} }
+		return m, func() tea.Msg { return stepMsg{c, step.Run(context.Background())} }
 	}
 	return m, nil
 }

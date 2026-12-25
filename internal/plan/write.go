@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -172,6 +173,19 @@ func AppendLog(path string, now time.Time, text string) error {
 	})
 }
 
+// lock holds an exclusive flock on dir until the returned func runs, so two writers can't both
+// read a plan and have the last rename drop the other's change. It locks the folder because the
+// rename swaps the plan's inode. A filesystem without flock is written unlocked.
+func lock(dir string) (unlock func()) {
+	d, err := os.Open(dir)
+	if err != nil {
+		return func() {}
+	}
+	for errors.Is(syscall.Flock(int(d.Fd()), syscall.LOCK_EX), syscall.EINTR) {
+	}
+	return func() { _ = d.Close() } // releases the lock
+}
+
 // rewrite replaces the file atomically, keeping its mode.
 // A symlink is followed so the link survives; an all-CRLF file stays CRLF.
 func rewrite(path string, fn func(string) (string, error)) error {
@@ -179,6 +193,7 @@ func rewrite(path string, fn func(string) (string, error)) error {
 	if err != nil {
 		return err
 	}
+	defer lock(filepath.Dir(path))()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err

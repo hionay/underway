@@ -12,11 +12,11 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 
 - Edits to plan files show up within a few seconds; open PRs are rechecked every minute.
 - `n` also takes an optional idea for `## Why`. `e` opens the plan in `$EDITOR`.
-- `g` checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists.
+- `g` checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists. It refuses while a run started with `G` is still working in that worktree, and names the `claude attach` command for it.
 - `s` sends `/steward` to the agent's pane.
 - The detail view shows the last 10 Log entries, newest first and grouped by day. An entry's first sentence (up to 80 characters) is its headline; the rest is dimmed. Entries written without a time show only their day.
 - `i` answers an `ASK:`. The answer is added to the Log as `ANSWER:`, then sent to the plan's pane if it has one.
-- `h`: the agent writes a Log line and stops; underway then starts a fresh pane that continues from it.
+- `h`: the agent writes a `HANDOVER:` Log line and stops; underway then starts a fresh pane that continues from it. Other Log lines leave the pane open.
 - The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 - On the 1st of the month the header says `m retro due`.
 - `/plan-implement` tells the agent to write the `ASK:` line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
@@ -80,7 +80,7 @@ api = "~/src/api"
 
 ## Auto-run
 
-With `auto_run` set, underway open in Rex or tmux starts Claude in a pane for each `ready` plan whose blockers are done, that has a saved checkout and no worktree yet, while fewer than that many plan panes are open. It starts at most one plan every 3 seconds. A plan that already has a worktree ran and stopped, so it is never restarted. Each plan is tried once per session: one that started, or whose check or start failed, is skipped until underway restarts. The header shows `auto N/M` and each start sends a notification. Setting a plan `ready` with `r` can start it within seconds.
+With `auto_run` set, underway open in Rex or tmux starts Claude in a pane for each `ready` plan whose blockers are done, that has a saved checkout and no worktree yet, while fewer than that many plan panes are open. It starts at most one plan every 3 seconds. A plan that already has a worktree ran and stopped, so it is never restarted. Each plan is tried once per session: one that started, by auto-run or by you, or whose check or start failed, is skipped until underway restarts. The header shows `auto N/M` and each start sends a notification. Setting a plan `ready` with `r` can start it within seconds.
 
 ## Other agents
 
@@ -130,5 +130,4 @@ The TUI also checks for missing skills at startup and shows `skills missing: und
 - `git branch -d` refuses a squash-merged branch. In the close checklist, `s` skips that step.
 - A plan with no PRs closes when its `worktree-<slug>` branch is on `origin/HEAD`. Close then deletes the branch with `-D`, after checking that again.
 - Removing a worktree deletes its ignored files too, such as `.env`.
-- A handover closes the pane on the plan's next Log change, so don't edit that plan by hand meanwhile.
 - If `~/plans` is a git repo, closing commits that plan file. Commit other edits yourself.

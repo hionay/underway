@@ -97,9 +97,13 @@ func onOrigin(ctx context.Context, r run.Runner, checkout, slug string) error {
 	return nil
 }
 
-const handoverPrompt = "Handover: add one line to the ## Log of %s with what is done and what is left, then stop. A fresh session continues from that line."
+// handoverMark starts the Log line a handover waits for. Any other line can come from an agent
+// that is still working through what was queued before the prompt.
+const handoverMark = "HANDOVER:"
 
-// Handover sends the handover prompt to p's pane, waits until p's Log changes,
+const handoverPrompt = "Handover: run `underway log \"%s\" \"" + handoverMark + " <what is done>. <what is left>\"`, then stop. A fresh session continues from that line."
+
+// Handover sends the handover prompt to p's pane, waits for a new HANDOVER: line in p's Log,
 // closes the pane and starts the continue launch in a new one, under the agent the pane runs.
 // ctx bounds the wait; on timeout the pane is left open.
 func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, agents map[string]config.Agent, poll time.Duration) error {
@@ -114,7 +118,7 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, a
 	if !ok {
 		return fmt.Errorf("handover: %s runs under %s, which is not in the config", p.Slug, name)
 	}
-	before, err := logOf(p)
+	before, err := handovers(p)
 	if err != nil {
 		return err
 	}
@@ -124,10 +128,10 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, a
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("handover: no new Log line in %s yet, pane left open", p.Rel)
+			return fmt.Errorf("handover: no "+handoverMark+" line in %s yet, pane left open", p.Rel)
 		case <-time.After(poll):
 		}
-		if now, err := logOf(p); err == nil && now != before { // a read error (file mid-write) retries next poll
+		if now, err := handovers(p); err == nil && now > before { // a read error (file mid-write) retries next poll
 			break
 		}
 	}
@@ -139,7 +143,8 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, a
 	return err
 }
 
-func logOf(p plan.Plan) (string, error) {
+// handovers counts the handover marks in p's Log as it is on disk.
+func handovers(p plan.Plan) (int, error) {
 	q, err := plan.Load(filepath.Dir(p.Path), p.Path)
-	return q.Section("Log"), err
+	return strings.Count(q.Section("Log"), handoverMark), err
 }

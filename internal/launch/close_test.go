@@ -376,19 +376,23 @@ func TestAddWorktree(t *testing.T) {
 	if got, want := gitOut(t, Worktree(co, "m"), "rev-parse", "HEAD"), gitOut(t, co, "rev-parse", "origin/main"); got != want {
 		t.Errorf("based on %s, want origin/main %s", got, want)
 	}
+	// No upstream: with push.default = upstream a plain `git push` would go to main.
+	if out, err := exec.Command("git", "-C", co, "config", "branch.worktree-m.merge").Output(); err == nil {
+		t.Errorf("worktree-m tracks %s", out)
+	}
 }
 
 func TestHandover(t *testing.T) {
 	t.Setenv("REX_BLOCK", "block:me")
 	co, p := scratch(t)
 	wt := Worktree(co, "s")
-	agent := func(write bool) *run.Fake {
+	agent := func(line string) *run.Fake {
 		return &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
 			switch {
 			case name == "rex" && args[1] == "ls":
 				return []byte(`{"blocks":[{"block_id":"block:9","label":"proj/s"}]}`), nil
-			case name == "rex" && args[1] == "send" && write:
-				return nil, plan.AppendLog(p.Path, time.Now(), "done X, left Y")
+			case name == "rex" && args[1] == "send" && line != "":
+				return nil, plan.AppendLog(p.Path, time.Now(), line)
 			}
 			return nil, nil
 		}}
@@ -396,13 +400,13 @@ func TestHandover(t *testing.T) {
 
 	claude := config.Agent{Name: "claude", Cmd: []string{"claude"}}
 	agents := map[string]config.Agent{"claude": claude}
-	r := agent(true)
+	r := agent("HANDOVER: done X. left Y")
 	if err := Handover(context.Background(), r, p, co, agents, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
 		"rex block ls --json",
-		"rex block send -b block:9 --submit -- Handover: add one line to the ## Log of " + p.Path + " with what is done and what is left, then stop. A fresh session continues from that line.",
+		"rex block send -b block:9 --submit -- Handover: run `underway log \"" + p.Path + "\" \"HANDOVER: <what is done>. <what is left>\"`, then stop. A fresh session continues from that line.",
 		"rex block close block:9",
 		"rex split --cwd " + wt + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + p.Path,
 	}
@@ -410,14 +414,17 @@ func TestHandover(t *testing.T) {
 		t.Errorf("calls\n%q\nwant\n%q", got, want)
 	}
 
-	r = agent(false)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if err := Handover(ctx, r, p, co, agents, time.Millisecond); err == nil || !strings.Contains(err.Error(), "pane left open") {
-		t.Errorf("timeout: got %v", err)
-	}
-	if n := len(r.Calls()); n != 2 {
-		t.Errorf("acted after timeout: %q", r.Calls())
+	// No line, or a line that is not the handover: the agent may still be working, so its pane stays.
+	for _, line := range []string{"", "ANSWER from the user: X. Going on."} {
+		r = agent(line)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		if err := Handover(ctx, r, p, co, agents, time.Millisecond); err == nil || !strings.Contains(err.Error(), "pane left open") {
+			t.Errorf("line %q: got %v", line, err)
+		}
+		cancel()
+		if n := len(r.Calls()); n != 2 {
+			t.Errorf("line %q: acted without a handover line: %q", line, r.Calls())
+		}
 	}
 
 	// A pane under another agent restarts under that agent.
@@ -428,7 +435,7 @@ func TestHandover(t *testing.T) {
 			case name == "rex" && args[1] == "ls":
 				return []byte(`{"blocks":[{"block_id":"block:9","label":"` + label + `"}]}`), nil
 			case name == "rex" && args[1] == "send":
-				return nil, plan.AppendLog(p.Path, time.Now(), "done "+label)
+				return nil, plan.AppendLog(p.Path, time.Now(), "HANDOVER: done "+label)
 			}
 			return nil, nil
 		}}
@@ -451,7 +458,7 @@ func TestHandover(t *testing.T) {
 	}
 
 	git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "s"))
-	r = agent(true)
+	r = agent("HANDOVER: x")
 	if err := Handover(context.Background(), r, p, co, agents, time.Millisecond); err == nil || len(r.Calls()) != 0 {
 		t.Errorf("no worktree: got %v, calls %q", err, r.Calls())
 	}

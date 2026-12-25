@@ -63,3 +63,37 @@ func TestCloseRetrySkip(t *testing.T) {
 		t.Fatalf("s should skip b and finish: closing %v footer %q", m.closing, m.footer)
 	}
 }
+
+// TestCloseTwice: a second checklist, from c pressed twice, must not replace the one whose step
+// is running, and a step's result counts only for the checklist that ran it.
+func TestCloseTwice(t *testing.T) {
+	ran := 0
+	steps := []launch.Step{
+		{Cmd: "a", Run: func(context.Context) error { ran++; return nil }},
+		{Cmd: "b", Run: func(context.Context) error { return nil }},
+	}
+	update := func(m Model, msg tea.Msg) (Model, tea.Cmd) {
+		next, cmd := m.Update(msg)
+		return next.(Model), cmd
+	}
+	open := stepsMsg{plan.Plan{Slug: "s"}, steps}
+	m, _ := update(Model{}, open)
+	first := m.closing
+	m, step := update(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = update(m, open)
+	if m.closing != first || !m.closing.busy {
+		t.Fatal("the second checklist replaced the running one")
+	}
+	done := step()
+	m, _ = update(m, done)
+	if ran != 1 || first.next != 1 || first.busy {
+		t.Errorf("ran %d, next %d, busy %v", ran, first.next, first.busy)
+	}
+
+	m.closing = &closing{steps: steps}
+	if m, _ = update(m, done); m.closing.next != 0 {
+		t.Error("another checklist's step was counted")
+	}
+	m.closing = nil
+	update(m, done) // must not panic
+}
