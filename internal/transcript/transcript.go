@@ -3,8 +3,10 @@ package transcript
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -51,13 +53,30 @@ func configDir(home string) string {
 	return filepath.Join(home, ".claude")
 }
 
-// Latest is the newest transcript of the session that ran in dir and its mtime; "" if there is none.
+// actionID starts the session id of every Claude action in its own pane ("underw" in hex).
+const actionID = "756e6465-7277-"
+
+// ActionID is a new session id (a version 4 UUID) for a Claude action in its own pane. It names
+// the transcript, so Latest can tell an action in the plan's worktree from the plan's session,
+// also after a restart.
+func ActionID() string {
+	b := make([]byte, 10)
+	_, _ = rand.Read(b) // never fails
+	b[0], b[2] = b[0]&0x0f|0x40, b[2]&0x3f|0x80
+	return fmt.Sprintf("%s%x-%x-%x", actionID, b[:2], b[2:4], b[4:])
+}
+
+// Latest is the newest transcript of the plan's session that ran in dir and its mtime; "" if there is
+// none. Sessions with an ActionID are skipped.
 // It is a stat per file, so callers can skip reading an unchanged transcript.
 func Latest(home, dir string) (string, time.Time) {
 	files, _ := filepath.Glob(filepath.Join(configDir(home), "projects", Escape(dir), "*.jsonl"))
 	var newest string
 	var mtime time.Time
 	for _, f := range files {
+		if strings.HasPrefix(filepath.Base(f), actionID) {
+			continue
+		}
 		if fi, err := os.Stat(f); err == nil && fi.ModTime().After(mtime) {
 			newest, mtime = f, fi.ModTime()
 		}

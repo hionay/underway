@@ -18,6 +18,7 @@ import (
 	"github.com/hionay/underway/internal/panes"
 	"github.com/hionay/underway/internal/plan"
 	"github.com/hionay/underway/internal/run"
+	"github.com/hionay/underway/internal/transcript"
 	"github.com/hionay/underway/skills"
 )
 
@@ -245,6 +246,9 @@ func Action(a config.Action, ag config.Agent, p plan.Plan, checkout string) (Tar
 		t.Dir = wt
 	}
 	t.Argv = append([]string(nil), ag.Cmd...)
+	if ag.Name == config.Claude { // marks the transcript, which is not the plan's session
+		t.Argv = append(t.Argv, "--session-id", transcript.ActionID())
+	}
 	if a.Effort != "" {
 		t.Argv = append(t.Argv, "--effort", a.Effort)
 	}

@@ -142,3 +142,19 @@ func TestLatestConfigDir(t *testing.T) {
 		t.Errorf("got %q, want the transcript under CLAUDE_CONFIG_DIR", got)
 	}
 }
+
+// A review in the plan's worktree writes to the same folder; the plan's own session is the one that counts.
+func TestLatestSkipsActions(t *testing.T) {
+	const dir = "/w/c"
+	a, b := ActionID(), ActionID()
+	if a == b {
+		t.Fatalf("same id twice: %s", a)
+	}
+	now := time.Now()
+	home := session(t, dir,
+		map[string][]byte{"plan.jsonl": []byte("{}\n"), a + ".jsonl": []byte("{}\n")},
+		map[string]time.Time{"plan.jsonl": now.Add(-time.Hour), a + ".jsonl": now})
+	if got, _ := Latest(home, dir); filepath.Base(got) != "plan.jsonl" {
+		t.Errorf("got %q, want the plan's session", got)
+	}
+}
