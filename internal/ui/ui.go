@@ -312,7 +312,7 @@ type Model struct {
 	agent string // agent for new-pane actions, switched with tab; never saved
 
 	autoBusy bool            // an auto-run start is in flight
-	autoSkip map[string]bool // plan Rel -> its auto-run check or start failed; skipped until restart
+	autoSkip map[string]bool // plan Rel -> started, or its auto-run check failed; skipped until restart
 }
 
 func New(cfg *config.Config, r run.Runner) Model {
@@ -1112,17 +1112,26 @@ func (m *Model) askArgs(a argsMsg) tea.Cmd {
 	if a.ag.Name == config.Claude {
 		in.Placeholder("e.g. --model sonnet")
 	}
-	r := m.r
-	return m.openForm("Run "+a.p.Slug+" "+how, func(*Model) tea.Cmd {
+	r, root := m.r, m.root
+	return m.openForm("Run "+a.p.Slug+" "+how, func(m *Model) tea.Cmd {
+		m.autoSkip[a.p.Rel] = true // until its pane or worktree exists, auto-run would see it as free
 		// shortcut: split on spaces, so a quoted value with spaces breaks; use a shell-words splitter if that is ever needed.
 		args := strings.Fields(extra)
 		return func() tea.Msg {
+			// again: while the form was open the plan may have changed, or auto-run started it
+			p, err := plan.Load(root, a.p.Path)
+			if err != nil {
+				return infoMsg{err: err}
+			}
+			if err := launch.Check(context.Background(), r, root, p, a.checkout); err != nil {
+				return infoMsg{err: err}
+			}
 			if a.ag.Name != config.Claude {
-				if err := launch.AddWorktree(context.Background(), r, a.checkout, a.p.Slug); err != nil {
+				if err := launch.AddWorktree(context.Background(), r, a.checkout, p.Slug); err != nil {
 					return infoMsg{err: err}
 				}
 			}
-			return startMsg{launch.Run(a.p, a.checkout, a.ag, a.bg, args)}
+			return startMsg{launch.Run(p, a.checkout, a.ag, a.bg, args)}
 		}
 	}, in)
 }

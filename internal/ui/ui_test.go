@@ -512,20 +512,32 @@ func TestPreviewMore(t *testing.T) {
 
 // TestArgsSubmitAgent: submitting the g form under another agent makes the worktree first; its failure is shown, not started.
 func TestArgsSubmitAgent(t *testing.T) {
-	_, cfg := setup(t)
+	root, cfg := setup(t)
+	t.Setenv("REX_BLOCK", "block:me")
+	if err := os.WriteFile(filepath.Join(root, "alpha", "go.md"), []byte("---\nstatus: ready\nrepo: o/r\n---\n# Go\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	agy := config.Agent{Name: "agy", Cmd: []string{"agy", "-i"}}
-	m := loaded(t, cfg, "alpha/active.md")
+	m := loaded(t, cfg, "alpha/go.md")
+	p := m.list.SelectedItem().(item).p
 	var failWT bool
-	m.r = &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
-		if failWT && slices.Contains(args, "worktree") {
+	blocks := `{"blocks":[]}`
+	r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+		switch {
+		case name == "rex":
+			return []byte(blocks), nil
+		case slices.Contains(args, "get-url"):
+			return []byte("git@github.com:o/r.git\n"), nil
+		case failWT && slices.Contains(args, "worktree"):
 			return nil, errors.New("worktree boom")
 		}
 		return nil, nil
 	}}
+	m.r = r
 	co := t.TempDir()
 	for _, fail := range []bool{true, false} {
 		failWT = fail
-		m.askArgs(argsMsg{p: m.plans[0], checkout: co, ag: agy})
+		m.askArgs(argsMsg{p: p, checkout: co, ag: agy})
 		msg := m.submit(&m)()
 		if fail {
 			if im, ok := msg.(infoMsg); !ok || im.err == nil || im.err.Error() != "worktree boom" {
@@ -534,6 +546,35 @@ func TestArgsSubmitAgent(t *testing.T) {
 		} else if sm, ok := msg.(startMsg); !ok || !strings.HasSuffix(sm.t.Label, "@agy") {
 			t.Errorf("start: %#v", msg)
 		}
+	}
+
+	// Auto-run started the plan while the form was open.
+	m.askArgs(argsMsg{p: p, checkout: co, ag: agy})
+	blocks = `{"blocks":[{"block_id":"block:9","label":"alpha/go"}]}`
+	n := len(r.Calls())
+	if im, ok := m.submit(&m)().(infoMsg); !ok || im.err == nil || !strings.Contains(im.err.Error(), "already has a pane") {
+		t.Errorf("a second agent was started: %#v", im)
+	}
+	for _, c := range r.Calls()[n:] {
+		if strings.Contains(c, "worktree add") {
+			t.Errorf("made a worktree for a refused run: %s", c)
+		}
+	}
+
+	// Until the worktree or pane exists, only the skip keeps auto-run off a submitted plan.
+	m.askArgs(argsMsg{p: p, checkout: co, ag: agy})
+	blocks = `{"blocks":[]}`
+	clear(m.autoSkip)
+	start := m.submit(&m)
+	if !m.autoSkip[p.Rel] {
+		t.Error("auto-run may pick the submitted plan")
+	}
+	// The plan was dropped while the form was open.
+	if err := plan.SetStatus(p.Path, "dropped"); err != nil {
+		t.Fatal(err)
+	}
+	if im, ok := start().(infoMsg); !ok || im.err == nil {
+		t.Errorf("started a dropped plan: %#v", im)
 	}
 }
 
