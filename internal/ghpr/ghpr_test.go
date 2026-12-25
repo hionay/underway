@@ -16,8 +16,8 @@ func TestFetch(t *testing.T) {
 		want      PR
 	}{
 		{"review", `{"state":"OPEN","reviewDecision":"CHANGES_REQUESTED","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]}`, PR{"OPEN", "pass", "CHANGES_REQUESTED", ""}},
-		{"fail", `{"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS"}]}`, PR{"OPEN", "fail", "", ""}},
-		{"fail beats pending", `{"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","status":"QUEUED","conclusion":""}]}`, PR{"OPEN", "fail", "", ""}},
+		{"fail", `{"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"b","status":"COMPLETED","conclusion":"SUCCESS"}]}`, PR{"OPEN", "fail", "", ""}},
+		{"fail beats pending", `{"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","name":"a","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"b","status":"QUEUED","conclusion":""}]}`, PR{"OPEN", "fail", "", ""}},
 		{"pending", `{"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":""}]}`, PR{"OPEN", "pending", "", ""}},
 		{"cancelled", `{"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"CANCELLED"}]}`, PR{"OPEN", "pass", "", ""}},
 		{"status error", `{"state":"OPEN","statusCheckRollup":[{"__typename":"StatusContext","state":"ERROR"}]}`, PR{"OPEN", "fail", "", ""}},
@@ -108,5 +108,46 @@ func TestOpen(t *testing.T) {
 	}
 	if err := Open(context.Background(), f, "o/r", "1"); err == nil || err.Error() != "gh failed" {
 		t.Errorf("gh error: %v", err)
+	}
+}
+
+// gh pr view lists superseded runs too: a failed one next to another run of the same check asks
+// gh pr checks, which keeps the newest run per event.
+func TestFetchSupersededRun(t *testing.T) {
+	const old = `{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE"}`
+	const rerun = `{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}`
+	const lint = `{"__typename":"CheckRun","name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE"}`
+	const other = `{"__typename":"CheckRun","name":"test","workflowName":"Nightly","status":"COMPLETED","conclusion":"SUCCESS"}`
+	for _, c := range []struct {
+		name, state, runs, checks string
+		err                       error
+		want                      string
+		calls                     int
+	}{
+		{"passed since", "OPEN", old + "," + rerun, `[{"bucket":"pass"},{"bucket":"skipping"},{"bucket":"cancel"}]`, nil, "pass", 2},
+		{"running again", "OPEN", old + "," + rerun, `[{"bucket":"pass"},{"bucket":"pending"}]`, nil, "pending", 2},
+		{"failed for another event", "OPEN", old + "," + rerun, `[{"bucket":"fail"},{"bucket":"pending"}]`, nil, "fail", 2},
+		{"gh pr checks fails", "OPEN", old + "," + rerun, "", errors.New("gh failed\nmore"), "", 2},
+		{"empty answer", "OPEN", old + "," + rerun, "[]", nil, "", 2},
+		{"single run", "OPEN", lint + "," + rerun, "", nil, "fail", 1},
+		{"failed with no other run", "OPEN", lint + "," + old + "," + rerun, "", nil, "fail", 1},
+		{"same name in another workflow", "OPEN", old + "," + other, "", nil, "fail", 1},
+		{"merged", "MERGED", old + "," + rerun, "", nil, "fail", 1},
+	} {
+		f := &run.Fake{Fn: func(_ string, args []string) ([]byte, error) {
+			if args[1] == "checks" {
+				return []byte(c.checks), c.err
+			}
+			return []byte(`{"state":"` + c.state + `","statusCheckRollup":[` + c.runs + `]}`), nil
+		}}
+		if got := Fetch(context.Background(), f, "o/r", "1"); c.want != "" && (got.Checks != c.want || got.State != c.state) {
+			t.Errorf("%s: got %+v, want checks %q", c.name, got, c.want)
+		} else if c.want == "" && (got.State != Unknown || !strings.HasPrefix(got.Err, "gh ") || strings.Contains(got.Err, "\n")) {
+			t.Errorf("%s: got %+v, want Unknown with gh's reason: the last good state must stay", c.name, got)
+		}
+		calls := f.Calls()
+		if len(calls) != c.calls || (c.calls == 2 && calls[1] != "gh pr checks 1 -R o/r --json bucket") {
+			t.Errorf("%s: calls %q", c.name, calls)
+		}
 	}
 }

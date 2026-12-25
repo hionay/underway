@@ -78,6 +78,8 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 		ReviewDecision string `json:"reviewDecision"`
 		Rollup         []struct {
 			Typename   string `json:"__typename"`
+			Name       string `json:"name"`
+			Workflow   string `json:"workflowName"`
 			Status     string `json:"status"`
 			Conclusion string `json:"conclusion"`
 			State      string `json:"state"`
@@ -87,12 +89,16 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 		return unknown("gh returned no state")
 	}
 	p := PR{State: v.State, Review: v.ReviewDecision}
-	pend := false
+	pend, final := false, false // final: a failure no other run can have replaced
+	runs := map[[2]string]int{}
+	for _, c := range v.Rollup {
+		runs[[2]string{c.Workflow, c.Name}]++
+	}
 	for _, c := range v.Rollup {
 		if c.Typename == "StatusContext" {
 			switch c.State {
 			case "FAILURE", "ERROR":
-				p.Checks = "fail"
+				p.Checks, final = "fail", true
 			case "PENDING", "EXPECTED":
 				pend = true
 			}
@@ -101,6 +107,7 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 		switch c.Conclusion { // CANCELLED is not a failure: superseded runs get cancelled on every push
 		case "FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE":
 			p.Checks = "fail"
+			final = final || runs[[2]string{c.Workflow, c.Name}] == 1
 		}
 		if c.Status != "COMPLETED" {
 			pend = true
@@ -108,12 +115,43 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 	}
 	switch {
 	case p.Checks == "fail":
+		if !final && p.State == "OPEN" {
+			if p.Checks, err = newest(ctx, r, repo, pr); err != nil {
+				if ctx.Err() != nil {
+					return unknown(ctxWhy(ctx))
+				}
+				return unknown(firstLine(err.Error())) // not "fail": the last good state stays, and no false alert
+			}
+		}
 	case pend:
 		p.Checks = "pending"
 	case len(v.Rollup) > 0:
 		p.Checks = "pass"
 	}
 	return p
+}
+
+// newest is the checks summary from gh pr checks, which counts only the newest run of a check per
+// event; gh pr view also lists the runs it replaced and does not name the event.
+func newest(ctx context.Context, r run.Runner, repo, pr string) (string, error) {
+	out, err := r.Output(ctx, "gh", "pr", "checks", pr, "-R", repo, "--json", "bucket")
+	if err != nil {
+		return "", err
+	}
+	var checks []struct{ Bucket string }
+	if json.Unmarshal(out, &checks) != nil || len(checks) == 0 {
+		return "", errors.New("gh returned no checks")
+	}
+	sum := "pass"
+	for _, c := range checks {
+		switch c.Bucket {
+		case "fail":
+			return "fail", nil
+		case "pending":
+			sum = "pending"
+		}
+	}
+	return sum, nil
 }
 
 // ctxWhy names why ctx ended: a deadline is a timeout, anything else a cancel (a quit or a newer fetch).
