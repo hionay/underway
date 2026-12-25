@@ -1186,8 +1186,8 @@ func prRef(pr string) string {
 // answerLines is the height of the answer's input, less in a short window.
 const answerLines = 4
 
-// answerForm asks for the answer to p's ASK. Not while a handover of p waits: it closes the
-// pane on the plan's next Log line, which the answer would be.
+// answerForm asks for the answer to p's ASK. Not while a handover of p waits: the agent was
+// told to stop, and its pane closes on the handover line.
 func (m *Model) answerForm(p plan.Plan) tea.Cmd {
 	q, ok := tag.Question(p)
 	if !ok {

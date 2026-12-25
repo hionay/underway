@@ -16,7 +16,7 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 - `s` sends `/steward` to the agent's pane.
 - The detail view shows the last 10 Log entries, newest first and grouped by day. An entry's first sentence (up to 80 characters) is its headline; the rest is dimmed. Entries written without a time show only their day.
 - `i` answers an `ASK:`. The answer is added to the Log as `ANSWER:`, then sent to the plan's pane if it has one.
-- `h`: the agent writes a Log line and stops; underway then starts a fresh pane that continues from it.
+- `h`: the agent writes a `HANDOVER:` Log line and stops; underway then starts a fresh pane that continues from it. Other Log lines leave the pane open.
 - The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 - On the 1st of the month the header says `m retro due`.
 - `/plan-implement` tells the agent to write the `ASK:` line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
@@ -130,5 +130,4 @@ The TUI also checks for missing skills at startup and shows `skills missing: und
 - `git branch -d` refuses a squash-merged branch. In the close checklist, `s` skips that step.
 - A plan with no PRs closes when its `worktree-<slug>` branch is on `origin/HEAD`. Close then deletes the branch with `-D`, after checking that again.
 - Removing a worktree deletes its ignored files too, such as `.env`.
-- A handover closes the pane on the plan's next Log change, so don't edit that plan by hand meanwhile.
 - If `~/plans` is a git repo, closing commits that plan file. Commit other edits yourself.
