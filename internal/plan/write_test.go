@@ -2,9 +2,11 @@ package plan
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -117,4 +119,36 @@ func copyTo(t *testing.T, src string) string {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// TestWriteConcurrent: writers of one plan at the same time must not drop each other's change.
+func TestWriteConcurrent(t *testing.T) {
+	f, err := Create(t.TempDir(), "proj", "s", "S", "", "o/r", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 30
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			if err := AppendLog(f, day, fmt.Sprintf("entry %d.", i)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Go(func() {
+		if err := SetStatus(f, "active"); err != nil {
+			t.Error(err)
+		}
+	})
+	wg.Wait()
+	b, _ := os.ReadFile(f)
+	for i := range n {
+		if !strings.Contains(string(b), fmt.Sprintf("entry %d.\n", i)) {
+			t.Errorf("entry %d lost", i)
+		}
+	}
+	if !strings.Contains(string(b), "status: active\n") {
+		t.Error("status lost")
+	}
 }
