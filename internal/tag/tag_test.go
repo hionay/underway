@@ -26,8 +26,8 @@ func TestNeed(t *testing.T) {
 		status map[string]string
 		want   string
 	}{
-		{"all merged", active, st(merged, merged), nil, "close"},
-		{"merged and closed", active, st(merged, ghpr.PR{State: "CLOSED"}), nil, "close"},
+		{"all merged", active, st(merged, merged), nil, "finish"},
+		{"merged and closed", active, st(merged, ghpr.PR{State: "CLOSED"}), nil, "finish"},
 		{"all closed", active, st(ghpr.PR{State: "CLOSED"}, ghpr.PR{State: "CLOSED"}), nil, ""},
 		{"one open", active, st(merged, open), nil, ""},
 		{"ci failed", one, st(ghpr.PR{State: "OPEN", Checks: "fail"}), nil, "ci failed"},
@@ -70,7 +70,7 @@ func TestNeed(t *testing.T) {
 		{"ready too", func() plan.Plan { p := same; p.Status = "ready"; return p }(), "no log line"},
 		{"log line written", withLog(same, "- 2026-01-01 a\n- 2026-01-02 b"), ""},
 		{"done", func() plan.Plan { p := same; p.Status = "done"; return p }(), ""},
-		{"close beats no log line", func() plan.Plan { p := same; p.Repo, p.PRs = "o/r", []string{"1"}; return p }(), "close"},
+		{"finish beats no log line", func() plan.Plan { p := same; p.Repo, p.PRs = "o/r", []string{"1"}; return p }(), "finish"},
 		{"asks beats ci failed", func() plan.Plan {
 			p := withLog(same, "- 2026-01-01 ASK: x?")
 			p.Repo, p.PRs = "o/r", []string{"2"}

@@ -52,7 +52,7 @@ func setTheme(p palette) {
 	strong, keyStyle = fg(p.fg).Bold(true), fg(p.blue).Bold(true)
 	popupStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(p.accent).Padding(0, 1)
 	needStyle = map[string]lipgloss.Style{
-		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "hand over": yellow, "no log line": yellow, "close": green, "run": green,
+		"fix front matter": red, "ci failed": red, "changes requested": yellow, "agent asks": yellow, "hand over": yellow, "no log line": yellow, "finish": green, "run": green,
 	}
 	statusStyle = map[string]lipgloss.Style{"active": green, "ready": cyan, plan.Invalid: red}
 	stateMark = map[string]string{"OPEN": green.Render("●"), "MERGED": magenta.Render("✓"), "CLOSED": red.Render("✕")}

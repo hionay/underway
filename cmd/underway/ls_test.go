@@ -26,7 +26,7 @@ func TestLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Expected `underway ls -a` output for testdata/plans with those gh answers.
-	want := `active   alpha/active.md #1:MERGED #2:MERGED  <- close
+	want := `active   alpha/active.md #1:MERGED #2:MERGED  <- finish
 active   beta/listrepo.md #o/a#4:?
 done     beta/done.md #3:?
 draft    alpha/nofront.md
@@ -74,7 +74,7 @@ func TestLsJSON(t *testing.T) {
 		t.Errorf("rels %q", rels)
 	}
 	a := got[0]
-	if a.Rel != "alpha/active.md" || a.Project != "alpha" || a.Slug != "active" || a.Status != "active" || a.Need != "close" || !filepath.IsAbs(a.Path) {
+	if a.Rel != "alpha/active.md" || a.Project != "alpha" || a.Slug != "active" || a.Status != "active" || a.Need != "finish" || !filepath.IsAbs(a.Path) {
 		t.Errorf("first %+v", a)
 	}
 	if len(a.PRs) != 2 || a.PRs[0] != (lsPR{PR: "1", State: "MERGED"}) {

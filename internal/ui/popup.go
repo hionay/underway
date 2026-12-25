@@ -75,15 +75,29 @@ func (m Model) overlay(s string) string {
 		return m.popup(s, m.title, m.formBody(m.popupBodyHeight(hint)), hint)
 	case m.closing != nil:
 		body, hint := m.viewClose()
-		return m.popup(s, "Close "+m.closing.p.Rel, body, hint)
+		return m.popup(s, "Finish "+m.closing.p.Rel, body, hint)
 	case m.confirm != "":
-		return m.popup(s, "Set "+m.confirm+"?", m.popupWrap(m.cur.Rel+"\n"+m.cur.Status+" → "+m.confirm),
+		return m.popup(s, "Set "+m.confirm+"?", m.popupWrap(m.cur.Rel+"\n"+m.cur.Status+" → "+m.confirm+m.statusOnly()),
 			keyHints("y set "+m.confirm)+faint.Render(" · any other key cancels"))
 	case m.quitArmed:
 		return m.popup(s, "Quit?", m.popupWrap("A handover is waiting for its Log line. Quitting drops it; the pane stays open."),
 			keyHints("q quit")+faint.Render(" · any other key cancels"))
 	}
 	return s
+}
+
+// statusOnly is the confirm popup's note that done and dropped clean nothing up, "" when
+// nothing would stay behind.
+func (m Model) statusOnly() string {
+	left := m.leftovers(m.cur)
+	if len(left) == 0 || (m.confirm != "done" && m.confirm != "dropped") {
+		return ""
+	}
+	verb := " stays"
+	if len(left) > 1 {
+		verb = " stay"
+	}
+	return "\n\nStatus only: its " + strings.Join(left, " and ") + verb + ". c (finish) cleans up afterwards. A shows done and dropped plans."
 }
 
 // formBody is the form's view in at most h lines when it has a validation error or formFit. huh puts the

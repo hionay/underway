@@ -196,7 +196,7 @@ func TestDoctorProjectsAndPlansFolder(t *testing.T) {
 	if err == nil {
 		t.Fatalf("want failures:\n%s", got)
 	}
-	for _, want := range []string{"ok    project good\n", "FAIL  project sub:", "FAIL  project gone:", "FAIL  project file:", "FAIL  project wt:", "fix the path in " + cfg, "ok    plans folder: not a git repo, close won't commit plan files"} {
+	for _, want := range []string{"ok    project good\n", "FAIL  project sub:", "FAIL  project gone:", "FAIL  project file:", "FAIL  project wt:", "fix the path in " + cfg, "ok    plans folder: not a git repo, finish won't commit plan files"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}

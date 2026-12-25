@@ -3,9 +3,12 @@ package ui
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hionay/underway/internal/launch"
 	"github.com/hionay/underway/internal/plan"
@@ -59,7 +62,7 @@ func TestCloseRetrySkip(t *testing.T) {
 		t.Fatal("b should fail")
 	}
 	press(key('s'))
-	if m.closing != nil || m.footer != "closed s" {
+	if m.closing != nil || m.footer != "finished s" {
 		t.Fatalf("s should skip b and finish: closing %v footer %q", m.closing, m.footer)
 	}
 }
@@ -96,4 +99,35 @@ func TestCloseTwice(t *testing.T) {
 	}
 	m.closing = nil
 	update(m, done) // must not panic
+}
+
+// TestStatusOnlyNote: setting done or dropped says what stays behind and which key cleans it up,
+// and a done plan with a worktree left still offers that key.
+func TestStatusOnlyNote(t *testing.T) {
+	_, cfg := setup(t)
+	view := func(m Model) string { return strings.Join(strings.Fields(ansi.Strip(m.View().Content)), " ") }
+	const note = "Status only"
+	m := loaded(t, cfg, "alpha/active.md")
+	if d, _ := press(m, "d"); strings.Contains(view(d), note) {
+		t.Errorf("nothing left behind, but the popup warns:\n%s", view(d))
+	}
+
+	if err := os.MkdirAll(launch.Worktree(cfg.Projects["alpha"], "active"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"d", "x"} {
+		p, _ := press(m, k)
+		if v := view(p); !strings.Contains(v, note+": its worktree stays.") || !strings.Contains(v, "c (finish) cleans up afterwards") {
+			t.Errorf("%s: no note:\n%s", k, v)
+		}
+	}
+	if r, _ := press(m, "u"); strings.Contains(view(r), note) {
+		t.Errorf("draft warns:\n%s", view(r))
+	}
+
+	p := m.list.SelectedItem().(item).p
+	p.Status = "done"
+	if got := hintLine(m.hints(p)); !strings.HasPrefix(got, "c finish") {
+		t.Errorf("done with a worktree: hints %q", got)
+	}
 }
