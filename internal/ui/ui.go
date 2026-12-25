@@ -437,7 +437,7 @@ func (m Model) refetch(all bool) tea.Cmd {
 	for _, p := range m.plans {
 		for _, pr := range p.PRs {
 			k := ghpr.Key(p.Repo, pr)
-			if s := m.states[k].State; !done[k] && (all || s == "OPEN" || s == ghpr.Unknown || m.kept[k]) { // MERGED and CLOSED are final
+			if s := m.states[k].State; !done[k] && (all || s == "OPEN" || s == "CLOSED" || s == ghpr.Unknown || m.kept[k]) { // only MERGED is final: a closed PR can be reopened
 				done[k] = true
 				cmds = append(cmds, m.fetch(m.sgen, p.Repo, pr))
 			}

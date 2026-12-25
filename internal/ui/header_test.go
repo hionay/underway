@@ -83,18 +83,20 @@ func TestRefreshKeepsStates(t *testing.T) {
 	}
 }
 
-// TestTickRefetchesKept: the minute tick retries a kept state even when it is final.
-func TestTickRefetchesKept(t *testing.T) {
+// TestTickRefetches: the minute tick retries a kept state even when it is final, and a closed PR,
+// which can be reopened.
+func TestTickRefetches(t *testing.T) {
 	_, cfg := setup(t)
 	f := &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }}
 	m := New(cfg, f)
-	m.plans = []plan.Plan{{Rel: "alpha/a.md", Repo: "o/r", PRs: []string{"1", "2"}}}
+	m.plans = []plan.Plan{{Rel: "alpha/a.md", Repo: "o/r", PRs: []string{"1", "2", "3"}}}
 	m.states[ghpr.Key("o/r", "1")] = ghpr.PR{State: "MERGED"}
 	m.states[ghpr.Key("o/r", "2")] = ghpr.PR{State: "CLOSED"}
+	m.states[ghpr.Key("o/r", "3")] = ghpr.PR{State: "MERGED"}
 	m.kept[ghpr.Key("o/r", "1")] = true
 	_, cmd := m.Update(prTickMsg{})
-	if got := ghCalls(f, cmd); !slices.Equal(got, []string{"1"}) {
-		t.Errorf("tick fetched %v, want [1]", got)
+	if got := ghCalls(f, cmd); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("tick fetched %v, want [1 2]", got)
 	}
 }
 
