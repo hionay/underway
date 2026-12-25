@@ -311,3 +311,48 @@ func TestAnswer(t *testing.T) {
 		t.Errorf("sent without logging: %q", r.Calls())
 	}
 }
+
+// TestCheckBackground: a plan whose worktree has a live `claude --bg` session is not started again.
+func TestCheckBackground(t *testing.T) {
+	t.Setenv("REX_BLOCK", "")
+	t.Setenv("TMUX", "")
+	root, co := t.TempDir(), t.TempDir()
+	f, err := plan.Create(root, "proj", "s", "S", "", "o/r", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := plan.Load(root, f)
+	p.Status = "ready"
+	wt := Worktree(co, "s")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(wt) // claude reports the resolved path
+	session := func(cwd, kind, state string) string {
+		return `[{"id":"abc","cwd":"` + cwd + `","kind":"` + kind + `","state":"` + state + `"}]`
+	}
+	for name, tc := range map[string]struct {
+		out     string
+		err     error
+		refused bool
+	}{
+		"working":        {session(real, "background", "working"), nil, true},
+		"blocked":        {session(real, "background", "blocked"), nil, true},
+		"done":           {session(real, "background", "done"), nil, false},
+		"interactive":    {session(real, "interactive", ""), nil, false}, // a review runs in the worktree too
+		"other worktree": {session(real+"2", "background", "working"), nil, false},
+		"none":           {`[]`, nil, false},
+		"older claude":   {"", errors.New("unknown option --json"), false},
+	} {
+		r := &run.Fake{Fn: func(name string, args []string) ([]byte, error) {
+			if name == "claude" {
+				return []byte(tc.out), tc.err
+			}
+			return []byte("git@github.com:o/r.git\n"), nil
+		}}
+		err := Check(context.Background(), r, root, p, co)
+		if (err != nil) != tc.refused || (tc.refused && !strings.Contains(err.Error(), "claude attach abc")) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

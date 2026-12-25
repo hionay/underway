@@ -4,6 +4,7 @@ package launch
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -192,10 +193,41 @@ func Check(ctx context.Context, r run.Runner, root string, p plan.Plan, checkout
 	if fill {
 		p.Repo = origin
 	}
-	if err := Preflight(p, siblings, origin, ids); err != nil || !fill {
+	if err := Preflight(p, siblings, origin, ids); err != nil {
 		return err // a plan that fails preflight is left as it was
 	}
+	if id := background(ctx, r, Worktree(checkout, p.Slug)); id != "" {
+		return fmt.Errorf("%s is already running in the background: claude attach %s", p.Slug, id)
+	}
+	if !fill {
+		return nil
+	}
 	return plan.SetRepo(p.Path, origin)
+}
+
+// background is the id of a `claude --bg` session still at work in dir, "" when there is none
+// or claude can't tell (missing, or too old for `agents --json`). Such a run has no pane.
+func background(ctx context.Context, r run.Runner, dir string) string {
+	real, err := filepath.EvalSymlinks(dir) // claude reports resolved paths
+	if err != nil {
+		return "" // no worktree yet
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := r.Output(ctx, "claude", "agents", "--json")
+	if err != nil {
+		return ""
+	}
+	var ss []struct{ ID, Cwd, Kind, State string }
+	if json.Unmarshal(out, &ss) != nil {
+		return ""
+	}
+	for _, s := range ss {
+		if s.Kind == "background" && s.Cwd == real && !slices.Contains([]string{"done", "failed", "stopped"}, s.State) {
+			return s.ID
+		}
+	}
+	return ""
 }
 
 // Action builds a new-pane action's start under agent ag: the plan's worktree if it has one, else the checkout.
