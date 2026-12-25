@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Runner runs a command and returns its stdout.
@@ -16,6 +17,9 @@ type Runner interface {
 	// OutputIn is Output with the working directory set to dir.
 	OutputIn(ctx context.Context, dir, name string, args ...string) ([]byte, error)
 }
+
+// leftover is how long a command's children may hold its output open once it is killed or done.
+const leftover = time.Second
 
 // Exec runs real processes.
 type Exec struct{}
@@ -27,7 +31,11 @@ func (e Exec) Output(ctx context.Context, name string, args ...string) ([]byte, 
 func (Exec) OutputIn(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	c := exec.CommandContext(ctx, name, args...)
 	c.Dir = dir
+	c.WaitDelay = leftover // without it a child that keeps stdout open outlasts ctx's timeout
 	out, err := c.Output()
+	if errors.Is(err, exec.ErrWaitDelay) { // the command itself exited with 0
+		err = nil
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && len(ee.Stderr) > 0 { // "exit status 1" alone says nothing in the status bar
 		err = fmt.Errorf("%s: %s", name, strings.TrimSpace(string(ee.Stderr)))

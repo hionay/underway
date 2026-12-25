@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -223,8 +224,28 @@ func (c *Config) Root() string {
 	return plan.Dir()
 }
 
-// SaveProject records a project's checkout. It inserts one line under [projects]
-// instead of re-encoding, so the file's comments and order survive.
+var projectsHeader = regexp.MustCompile(`^\s*\[\s*projects\s*\]\s*(#.*)?$`)
+
+// projectLine reports whether l is name's line in [projects], and the comment that ends it.
+func projectLine(l, name string) (comment string, ok bool) {
+	has := func(s string) bool {
+		var m map[string]any
+		_, err := toml.Decode(s, &m)
+		return err == nil && m[name] != nil
+	}
+	if !has(l) {
+		return "", false
+	}
+	for i, r := range l { // the first # whose left side is whole on its own; one inside the path is not
+		if r == '#' && has(l[:i]) {
+			return " " + l[i:], true
+		}
+	}
+	return "", true
+}
+
+// SaveProject records a project's checkout. It replaces the project's line under [projects], or
+// inserts one, instead of re-encoding, so the file's comments and order survive.
 func (c *Config) SaveProject(name, dir string) error {
 	b, err := os.ReadFile(c.path)
 	if err != nil {
@@ -232,28 +253,44 @@ func (c *Config) SaveProject(name, dir string) error {
 	}
 	line := strconv.Quote(name) + " = " + strconv.Quote(dir)
 	lines := strings.Split(string(b), "\n")
-	at := -1
-	for i, l := range lines {
-		if strings.TrimSpace(l) == "[projects]" {
-			at = i + 1
-			break
-		}
-	}
-	var s string
-	if at < 0 {
-		s = strings.TrimRight(string(b), "\n") + "\n\n[projects]\n" + line + "\n"
+	if at := slices.IndexFunc(lines, projectsHeader.MatchString) + 1; at == 0 {
+		lines = []string{strings.TrimRight(string(b), "\n"), "", "[projects]", line, ""}
 	} else {
-		s = strings.Join(append(lines[:at], append([]string{line}, lines[at:]...)...), "\n")
+		old, header := 0, lines[at-1]
+		for i, l := range lines[at:] {
+			if strings.HasPrefix(strings.TrimSpace(l), "[") { // the next table
+				break
+			}
+			if comment, ok := projectLine(strings.TrimSuffix(l, "\r"), name); ok {
+				line += comment
+				old = 1
+				at += i
+				break
+			}
+		}
+		if strings.HasSuffix(header, "\r") { // a CRLF file
+			line += "\r"
+		}
+		lines = slices.Replace(lines, at, at+old, line)
 	}
+	s := strings.Join(lines, "\n")
 	var check Config
 	if _, err := toml.Decode(s, &check); err != nil || check.Projects[name] != dir {
 		return fmt.Errorf("%s: could not add project %s, edit it by hand", c.path, name)
 	}
-	tmp := c.path + ".tmp" // rename, so a crash mid-write cannot truncate the config
-	if err := os.WriteFile(tmp, []byte(s), 0o644); err != nil {
+	path, err := filepath.EvalSymlinks(c.path) // a config linked from a dotfiles repo stays a link
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, c.path); err != nil {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp" // rename, so a crash mid-write cannot truncate the config
+	if err := errors.Join(os.WriteFile(tmp, []byte(s), fi.Mode().Perm()), os.Chmod(tmp, fi.Mode().Perm())); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
 	c.Projects[name] = dir

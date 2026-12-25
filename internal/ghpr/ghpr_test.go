@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hionay/underway/internal/run"
 )
@@ -76,16 +78,36 @@ func TestFetchRepo(t *testing.T) {
 	ctx := context.Background()
 	Fetch(ctx, f, "o/r", "o/a#4")
 	Fetch(ctx, f, "", "o/b#5") // repo comes from the ref
+	Fetch(ctx, f, "o/r", "#6") // no repo in the ref: the plan's
 	if got := Fetch(ctx, f, "", "4"); got.State != Unknown {
 		t.Errorf("no repo: got %+v", got)
 	}
 	want := []string{
 		"gh pr view 4 -R o/a --json state,statusCheckRollup,reviewDecision",
 		"gh pr view 5 -R o/b --json state,statusCheckRollup,reviewDecision",
+		"gh pr view 6 -R o/r --json state,statusCheckRollup,reviewDecision",
 	}
 	if got := f.Calls(); !slices.Equal(got, want) {
 		t.Errorf("calls %q", got)
 	}
+}
+
+// Waiting behind other fetches is not gh being slow: the timeout starts with gh's own run.
+func TestFetchTimeoutAfterSlot(t *testing.T) {
+	old := limit
+	defer func() { limit = old }()
+	synctest.Test(t, func(t *testing.T) {
+		limit = make(chan struct{}, 1)
+		limit <- struct{}{}
+		go func() {
+			time.Sleep(2 * timeout)
+			<-limit
+		}()
+		f := &run.Fake{Fn: func(string, []string) ([]byte, error) { return []byte(`{"state":"OPEN"}`), nil }}
+		if got := Fetch(t.Context(), f, "o/r", "1"); got.State != "OPEN" {
+			t.Errorf("got %+v", got)
+		}
+	})
 }
 
 func TestOpen(t *testing.T) {

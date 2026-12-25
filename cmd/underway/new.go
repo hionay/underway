@@ -29,7 +29,7 @@ func newPlan(ctx context.Context, w io.Writer, r run.Runner, root string, args [
 	case err == nil:
 		project = filepath.Base(filepath.Dir(strings.TrimSpace(string(common))))
 		url, _ := r.Output(ctx, "git", "remote", "get-url", "origin")
-		repo = gitx.RepoFromURL(string(url))
+		repo = gitx.Repo(ctx, r, string(url))
 	// shortcut: matches git's English message, so a localized git still errors; set LC_ALL=C there.
 	case strings.Contains(err.Error(), "not a git repository"):
 		if project, err = folderProject(root); err != nil {
