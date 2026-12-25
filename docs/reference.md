@@ -117,7 +117,7 @@ underway version                 # print the version (also -v and --version)
 
 `ls --json` prints one array sorted by `rel`, `[]` when empty. Each plan has `project`, `slug`, `path` (absolute), `rel`, `status`, `repo`, `blocked_by`, `prs` (`pr`, `state`, `checks`, `review`), `need` and `last_log`.
 
-`<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug (done and dropped plans included; an ambiguous slug lists the matches). A path must be inside the plans folder, and a path to a missing file says `no plan file`. `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there. A done or dropped plan can't be changed either.
+`<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug, with or without `.md` (done and dropped plans included; an ambiguous slug lists the matches). A path must be inside the plans folder or be the file a plan there links to, and a path to a missing file says `no plan file`. `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there. A done or dropped plan can't be changed either.
 
 `doctor` checks that each `[projects]` path is the top of a git checkout (one `project <name>` line each) and that the plans folder exists. A plans folder that isn't a git repo is only noted: `close` skips the plan commit there.
 

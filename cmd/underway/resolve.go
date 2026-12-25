@@ -10,7 +10,7 @@ import (
 )
 
 // resolve finds the plan arg names: a path to an existing .md file, else project/slug,
-// else a bare slug matched across projects (done and dropped included).
+// else a bare slug matched across projects (done and dropped included). Both names may end in .md.
 func resolve(root, arg string) (plan.Plan, error) {
 	if strings.HasSuffix(arg, ".md") {
 		fi, err := os.Stat(arg)
@@ -23,17 +23,27 @@ func resolve(root, arg string) (plan.Plan, error) {
 			if err != nil {
 				return plan.Plan{}, err
 			}
+			if rel, err := filepath.Rel(absRoot, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+				return plan.Load(root, abs) // before resolving symlinks: the plan or its folder may link elsewhere
+			}
 			// compared with symlinks resolved (/var vs /private/var, a symlinked plans folder);
 			// Load gets the path under root, the way it lists plans
-			rel, err := filepath.Rel(realPath(absRoot), realPath(abs))
-			if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
-				return plan.Plan{}, fmt.Errorf("%s is outside the plans folder %s", arg, root)
+			if rel, err := filepath.Rel(realPath(absRoot), realPath(abs)); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+				return plan.Load(root, filepath.Join(absRoot, rel))
 			}
-			return plan.Load(root, filepath.Join(absRoot, rel))
+			// the same file under another path: a plan that is a symlink, given by where it points
+			files, _ := filepath.Glob(filepath.Join(absRoot, "*", "*.md"))
+			for _, f := range files {
+				if pfi, err := os.Stat(f); err == nil && os.SameFile(fi, pfi) {
+					return plan.Load(root, f)
+				}
+			}
+			return plan.Plan{}, fmt.Errorf("%s is outside the plans folder %s", arg, root)
 		}
 		if filepath.IsAbs(arg) || strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "../") || strings.HasPrefix(arg, "~") {
 			return plan.Plan{}, fmt.Errorf("no plan file %s", arg) // a path, not project/slug
 		}
+		arg = strings.TrimSuffix(arg, ".md")
 	}
 	if project, slug, ok := strings.Cut(arg, "/"); ok && project != "" && slug != "" && !strings.ContainsAny(slug, "/*?[") && !strings.ContainsAny(project, "*?[\\") {
 		f := filepath.Join(root, project, slug+".md")
