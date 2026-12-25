@@ -59,14 +59,14 @@ func Fetch(ctx context.Context, r run.Runner, repo, pr string) PR {
 	if repo == "" { // gh -R "" could fall back to the cwd repo and answer for the wrong PR
 		return unknown(noRepo)
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	select {
 	case limit <- struct{}{}:
 		defer func() { <-limit }()
 	case <-ctx.Done():
 		return unknown(ctxWhy(ctx))
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout) // from here: the wait for a slot is not gh's
+	defer cancel()
 	out, err := r.Output(ctx, "gh", "pr", "view", pr, "-R", repo, "--json", "state,statusCheckRollup,reviewDecision")
 	if err != nil {
 		if ctx.Err() != nil {

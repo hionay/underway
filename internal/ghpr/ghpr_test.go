@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hionay/underway/internal/run"
 )
@@ -88,6 +90,24 @@ func TestFetchRepo(t *testing.T) {
 	if got := f.Calls(); !slices.Equal(got, want) {
 		t.Errorf("calls %q", got)
 	}
+}
+
+// Waiting behind other fetches is not gh being slow: the timeout starts with gh's own run.
+func TestFetchTimeoutAfterSlot(t *testing.T) {
+	old := limit
+	defer func() { limit = old }()
+	synctest.Test(t, func(t *testing.T) {
+		limit = make(chan struct{}, 1)
+		limit <- struct{}{}
+		go func() {
+			time.Sleep(2 * timeout)
+			<-limit
+		}()
+		f := &run.Fake{Fn: func(string, []string) ([]byte, error) { return []byte(`{"state":"OPEN"}`), nil }}
+		if got := Fetch(t.Context(), f, "o/r", "1"); got.State != "OPEN" {
+			t.Errorf("got %+v", got)
+		}
+	})
 }
 
 func TestOpen(t *testing.T) {
