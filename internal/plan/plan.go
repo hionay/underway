@@ -192,11 +192,12 @@ func (p Plan) Section(name string) string {
 	var b strings.Builder
 	in, f := false, fence("")
 	for line := range strings.SplitSeq(p.Body, "\n") {
-		if !f.step(line) && strings.HasPrefix(line, "## ") {
+		if !f.step(line) && (strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ")) { // as in AppendLog
 			if in {
 				break
 			}
-			in = strings.TrimSpace(line[3:]) == name
+			h, ok := strings.CutPrefix(line, "## ")
+			in = ok && strings.TrimSpace(h) == name
 			continue
 		}
 		if in {

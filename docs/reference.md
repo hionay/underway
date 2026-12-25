@@ -10,7 +10,7 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 
 ## The workflow in detail
 
-- Edits to plan files show up within a few seconds; open PRs are rechecked every minute.
+- Edits to plan files show up within a few seconds; PRs that are not merged are rechecked every minute.
 - `n` also takes an optional idea for `## Why`. `e` opens the plan in `$EDITOR`.
 - `g` checks the plan isn't blocked and the checkout matches `repo`, asks for extra Claude args (such as `--model sonnet`), then starts `claude -w <slug>` with `/plan-implement` in a pane labelled `<project>/<slug>`, or continues if the worktree exists. It refuses while a run started with `G` is still working in that worktree, and names the `claude attach` command for it.
 - `s` sends `/steward` to the agent's pane.
@@ -31,7 +31,7 @@ Open PRs also show `✗ci` / `…ci` and `changes` / `approved`. A PR written as
 
 ## Context size
 
-Every few seconds underway reads the newest Claude transcript (`~/.claude/projects/<worktree path with every character outside letters, digits and `-` turned into `-`>/*.jsonl`) of each plan that has an open pane and an existing worktree. The size is the input, cache-creation and cache-read tokens of the last main-thread assistant turn, read from the end of the file (the last 512 KiB, widened up to 8 MiB when one long line, such as a big tool result, fills that window; past that the size is unknown). After a handover the old session's transcript is ignored until the new session writes. It shows as `142k` at the end of the row's second line and as `context 142k / 150k` in the detail view, yellow at or over `handover_tokens`. An active plan at or over it gets the `hand over` tag, which ranks below `changes requested` and above `no log line`. A negative value is an error. Only Claude agents are read.
+Every few seconds underway reads the newest Claude transcript (`projects/<worktree path with every character outside letters, digits and `-` turned into `-`>/*.jsonl` in `CLAUDE_CONFIG_DIR`, or in `~/.claude` without it) of each plan that has an open pane and an existing worktree. The size is the input, cache-creation and cache-read tokens of the last main-thread assistant turn, read from the end of the file (the last 512 KiB, widened up to 8 MiB when one long line, such as a big tool result, fills that window; past that the size is unknown). After a handover the old session's transcript is ignored until the new session writes. It shows as `142k` at the end of the row's second line and as `context 142k / 150k` in the detail view, yellow at or over `handover_tokens`. An active plan at or over it gets the `hand over` tag, which ranks below `changes requested` and above `no log line`. A negative value is an error. Only Claude agents are read. Sessions of actions in a new pane, such as a review, are skipped: underway starts them with a `--session-id` of its own. A `/clear` in such a pane starts a session it can't tell apart.
 
 ## Keys
 

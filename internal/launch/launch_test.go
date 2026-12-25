@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,9 @@ func fake(blocks string) *run.Fake {
 		return nil, nil
 	}}
 }
+
+// sessionID is an action's session: a valid UUID, which claude insists on, with underway's mark.
+var sessionID = regexp.MustCompile(`--session-id 756e6465-7277-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`)
 
 func TestArgv(t *testing.T) {
 	t.Setenv("REX_BLOCK", "block:me")
@@ -54,9 +58,9 @@ func TestArgv(t *testing.T) {
 		{Run(p, co, claude, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s"},
 		{Run(p, co, claude, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s --model sonnet"},
 		{Run(p, co, claude, true, nil), "(" + co + ") claude --bg -w s /plan-implement " + path},
-		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --effort medium /plan-write " + path},
+		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --session-id ID --effort medium /plan-write " + path},
 		{act(review, agy), "rex split --cwd " + co + " --label proj/s:review@agy --json -- sh -c " + hold + " sh env X=1 agy -i --effort high a " + path},
-		{act(review, claude), "rex split --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --effort high --model opus c " + path},
+		{act(review, claude), "rex split --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --session-id ID --effort high --model opus c " + path},
 	} {
 		out, err := Start(ctx, r, tc.t)
 		if err != nil {
@@ -65,7 +69,8 @@ func TestArgv(t *testing.T) {
 		if tc.t.Bg && out != "session abc" {
 			t.Errorf("bg output %q", out)
 		}
-		if got := r.Calls()[len(r.Calls())-1]; got != tc.want {
+		got := r.Calls()[len(r.Calls())-1]
+		if got = sessionID.ReplaceAllString(got, "--session-id ID"); got != tc.want {
 			t.Errorf("got  %s\nwant %s", got, tc.want)
 		}
 	}

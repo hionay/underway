@@ -83,18 +83,20 @@ func TestRefreshKeepsStates(t *testing.T) {
 	}
 }
 
-// TestTickRefetchesKept: the minute tick retries a kept state even when it is final.
-func TestTickRefetchesKept(t *testing.T) {
+// TestTickRefetches: the minute tick retries a kept state even when it is final, and a closed PR,
+// which can be reopened.
+func TestTickRefetches(t *testing.T) {
 	_, cfg := setup(t)
 	f := &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }}
 	m := New(cfg, f)
-	m.plans = []plan.Plan{{Rel: "alpha/a.md", Repo: "o/r", PRs: []string{"1", "2"}}}
+	m.plans = []plan.Plan{{Rel: "alpha/a.md", Repo: "o/r", PRs: []string{"1", "2", "3"}}}
 	m.states[ghpr.Key("o/r", "1")] = ghpr.PR{State: "MERGED"}
 	m.states[ghpr.Key("o/r", "2")] = ghpr.PR{State: "CLOSED"}
+	m.states[ghpr.Key("o/r", "3")] = ghpr.PR{State: "MERGED"}
 	m.kept[ghpr.Key("o/r", "1")] = true
 	_, cmd := m.Update(prTickMsg{})
-	if got := ghCalls(f, cmd); !slices.Equal(got, []string{"1"}) {
-		t.Errorf("tick fetched %v, want [1]", got)
+	if got := ghCalls(f, cmd); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("tick fetched %v, want [1 2]", got)
 	}
 }
 
@@ -386,5 +388,26 @@ func TestHeaderLongPRReasonKeepsTheRest(t *testing.T) {
 	// too narrow even for the cut reason: the right side is dropped, never overflowed
 	if h := ansi.Strip(m.header(20, "")); ansi.StringWidth(h) > 20 {
 		t.Errorf("w=20: %q", h)
+	}
+}
+
+// Only Claude writes the transcripts read here: under another agent the newest one is an old session's.
+func TestCtxRefreshSkipsOtherAgents(t *testing.T) {
+	_, cfg := setup(t)
+	home, co := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	cfg.Projects = map[string]string{"alpha": co}
+	m := loaded(t, cfg, "alpha/active.md")
+	wt := launch.Worktree(co, "active")
+	proj := filepath.Join(home, ".claude", "projects", transcript.Escape(wt))
+	os.MkdirAll(wt, 0o755)
+	os.MkdirAll(proj, 0o755)
+	os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(`{"type":"assistant","message":{"usage":{"input_tokens":170000}}}`+"\n"), 0o644)
+	for label, want := range map[string]int{"alpha/active": 1, "alpha/active@agy": 0} {
+		clear(m.panes)
+		m.panes[label] = "b1"
+		if msg := m.ctxRefresh()().(ctxMsg); len(msg.tokens) != want {
+			t.Errorf("%s: got %v, want %d sizes", label, msg.tokens, want)
+		}
 	}
 }

@@ -212,7 +212,8 @@ func (m *Model) ctxRefresh() tea.Cmd {
 	var jobs []job
 	for _, p := range m.plans {
 		co := m.cfg.Projects[p.Project]
-		if _, _, ok := launch.PaneOf(m.panes, p); !ok || co == "" {
+		// only Claude writes transcripts: under another agent the newest one is an old session's
+		if _, agent, ok := launch.PaneOf(m.panes, p); !ok || agent != config.Claude || co == "" {
 			continue
 		}
 		if dir := launch.Worktree(co, p.Slug); dirExists(dir) {
@@ -289,8 +290,10 @@ type Model struct {
 
 	closing *closing          // non-nil while the close checklist is open
 	handing map[string]bool   // pane labels with a handover waiting for its Log line
-	tags    map[string]string // plan Rel -> last need tag; absent until its PRs are all fetched, see notify
+	tags    map[string]string // plan Rel -> last need tag, see notify
 	waiting map[string]bool   // plan Rel -> ready and blocked at the last notify
+
+	prMissing map[string]bool // plan Rel -> a PR was unfetched or unknown at the last notify
 
 	width     int // the terminal's, from the last WindowSizeMsg
 	height    int
@@ -335,7 +338,7 @@ func New(cfg *config.Config, r run.Runner) Model {
 	l.KeyMap.Quit.SetKeys("q") // esc leaves the detail view; a second esc must not quit
 	root := cfg.Root()
 	// The stamp is taken before the first load, so a write between the two still reloads.
-	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, tokens: map[string]int{}, ctxSeen: map[string]ctxStamp{}, ctxAfter: map[string]time.Time{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, waiting: map[string]bool{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
+	return Model{root: root, cfg: cfg, r: r, list: l, states: map[string]ghpr.PR{}, seen: map[string]time.Time{}, kept: map[string]bool{}, prErr: map[string]string{}, tokens: map[string]int{}, ctxSeen: map[string]ctxStamp{}, ctxAfter: map[string]time.Time{}, panes: map[string]string{}, live: map[string]string{}, ended: map[string]string{}, handing: map[string]bool{}, tags: map[string]string{}, waiting: map[string]bool{}, prMissing: map[string]bool{}, autoSkip: map[string]bool{}, stamp: plan.Stamp(root),
 		agent: config.Claude, rs: dragon.itemStyles(true), md: &mdCache{}, retro: time.Now().Day() == 1}
 }
 
@@ -435,7 +438,7 @@ func (m Model) refetch(all bool) tea.Cmd {
 	for _, p := range m.plans {
 		for _, pr := range p.PRs {
 			k := ghpr.Key(p.Repo, pr)
-			if s := m.states[k].State; !done[k] && (all || s == "OPEN" || s == ghpr.Unknown || m.kept[k]) { // MERGED and CLOSED are final
+			if s := m.states[k].State; !done[k] && (all || s == "OPEN" || s == "CLOSED" || s == ghpr.Unknown || m.kept[k]) { // only MERGED is final: a closed PR can be reopened
 				done[k] = true
 				cmds = append(cmds, m.fetch(m.sgen, p.Repo, pr))
 			}
@@ -470,7 +473,8 @@ func (m *Model) debrief(ids map[string]string) {
 		}
 	}
 	for l := range m.live { // its plan is no longer loaded
-		if _, on := ids[l]; !on {
+		project, slug, _ := strings.Cut(l, "/")
+		if _, _, on := launch.PaneOf(ids, plan.Plan{Project: project, Slug: slug}); !on {
 			delete(m.live, l)
 		}
 	}
@@ -479,21 +483,23 @@ func (m *Model) debrief(ids map[string]string) {
 // alertTags are the needs worth a notification; "run" is your own doing and "fix front matter" is visible at once.
 var alertTags = map[string]bool{"agent asks": true, "ci failed": true, "changes requested": true, "hand over": true, "no log line": true, "close": true}
 
+// prTags are the alert tags read from PR states.
+var prTags = map[string]bool{"ci failed": true, "changes requested": true, "close": true}
+
 // notify sends one OSC 9 per plan whose tag changed into an alert tag. A plan's first tag is
-// a silent baseline, and so is any tag computed while a PR state is still unfetched, or the
-// first fetch after startup would alert every failing plan.
+// a silent baseline. So is a PR tag right after a PR was unfetched or unknown, or the first
+// fetch after startup would alert every failing plan; the other tags don't wait for gh.
 func (m *Model) notify() tea.Cmd {
 	var cmds []tea.Cmd
 	for _, p := range m.plans {
-		if slices.ContainsFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == pending }) {
-			delete(m.tags, p.Rel)
-			continue
-		}
-		if slices.ContainsFunc(p.PRs, func(pr string) bool { return m.states[ghpr.Key(p.Repo, pr)].State == ghpr.Unknown }) {
-			continue // a gh blip must not clear the tag, or the same failure alerts again on the next good poll
-		}
+		missing := slices.ContainsFunc(p.PRs, func(pr string) bool {
+			s := m.states[ghpr.Key(p.Repo, pr)].State
+			return s == pending || s == ghpr.Unknown
+		})
 		need := tag.Need(p, m.inputs())
-		if old, seen := m.tags[p.Rel]; seen && need != old && alertTags[need] {
+		silent := prTags[need] && (missing || m.prMissing[p.Rel])
+		m.prMissing[p.Rel] = missing
+		if old, seen := m.tags[p.Rel]; seen && need != old && alertTags[need] && !silent {
 			cmds = append(cmds, tea.Raw(ansi.Notify("underway: "+p.Project+"/"+p.Slug+": "+need)))
 		}
 		m.tags[p.Rel] = need

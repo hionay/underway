@@ -264,3 +264,11 @@ func TestBlockedByScalar(t *testing.T) {
 		}
 	}
 }
+
+// A "# " heading ends the Log, as it does for AppendLog: text after it is not the last Log line.
+func TestSectionEndsAtTitle(t *testing.T) {
+	p := Plan{Body: "## Log\n- 2026-12-09 ASK: which?\n```sh\n# a comment\n```\n\n# Notes\nx\n"}
+	if got, want := p.Section("Log"), "- 2026-12-09 ASK: which?\n```sh\n# a comment\n```"; got != want {
+		t.Errorf("Log = %q, want %q", got, want)
+	}
+}
