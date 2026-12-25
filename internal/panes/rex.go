@@ -3,6 +3,8 @@ package panes
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 
 	"github.com/hionay/underway/internal/run"
 )
@@ -37,9 +39,47 @@ func (rexPanes) split(ctx context.Context, r run.Runner, cwd, label string, argv
 	return err
 }
 
+// focus focuses the block on the server, which is enough within underway's own tab. For another
+// tab the Rex app is asked to go there too; it refuses unless its Remote Control setting is on.
 func (rexPanes) focus(ctx context.Context, r run.Runner, id string) error {
-	_, err := r.Output(ctx, "rex", "block", "focus", id)
-	return err
+	if _, err := r.Output(ctx, "rex", "block", "focus", id); err != nil {
+		return err
+	}
+	out, err := r.Output(ctx, "rex", "session", "inspect", "--json")
+	if err != nil {
+		return err
+	}
+	var v struct {
+		ID      string `json:"session_id"`
+		Windows []struct {
+			ID     string `json:"window_id"`
+			Label  string `json:"label"`
+			Layers []struct {
+				Blocks []struct {
+					ID string `json:"block_id"`
+				} `json:"blocks"`
+			} `json:"layers"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil {
+		return err
+	}
+	for _, w := range v.Windows {
+		var has, own bool
+		for _, l := range w.Layers {
+			for _, b := range l.Blocks {
+				has = has || b.ID == id
+				own = own || b.ID == os.Getenv("REX_BLOCK")
+			}
+		}
+		if !has || own {
+			continue
+		}
+		if _, err := r.Output(ctx, "rex", "do", "session.select", "session_id="+v.ID, "window_id="+w.ID); err != nil {
+			return fmt.Errorf("pane is in tab %q, can't switch to it: %w", w.Label, err)
+		}
+	}
+	return nil
 }
 
 func (rexPanes) send(ctx context.Context, r run.Runner, id, text string) error {
