@@ -111,6 +111,11 @@ func TestStatusOnlyNote(t *testing.T) {
 	if d, _ := press(m, "d"); strings.Contains(view(d), note) {
 		t.Errorf("nothing left behind, but the popup warns:\n%s", view(d))
 	}
+	for k, want := range map[string]bool{"d": true, "x": true, "u": false, "r": false} {
+		if p, _ := press(m, k); strings.Contains(view(p), "A shows done and dropped plans.") != want {
+			t.Errorf("%s: popup mentions A = %v:\n%s", k, !want, view(p))
+		}
+	}
 
 	if err := os.MkdirAll(launch.Worktree(cfg.Projects["alpha"], "active"), 0o755); err != nil {
 		t.Fatal(err)
