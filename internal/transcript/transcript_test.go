@@ -22,6 +22,7 @@ func TestEscape(t *testing.T) {
 // session makes a fake home with one transcript folder for dir and returns home.
 func session(t *testing.T, dir string, files map[string][]byte, mtimes map[string]time.Time) string {
 	t.Helper()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	home := t.TempDir()
 	proj := filepath.Join(home, ".claude", "projects", Escape(dir))
 	if err := os.MkdirAll(proj, 0o755); err != nil {
@@ -129,5 +130,15 @@ func TestTokensLineAtWindowStart(t *testing.T) {
 	home := session(t, dir, map[string][]byte{"a.jsonl": body}, nil)
 	if n, _, err := Tokens(home, dir); n != 8 || err != nil {
 		t.Errorf("got %d %v, want 8", n, err)
+	}
+}
+
+func TestLatestConfigDir(t *testing.T) {
+	const dir = "/w/c"
+	home := session(t, dir, map[string][]byte{"home.jsonl": []byte("{}\n")}, nil)
+	other := session(t, dir, map[string][]byte{"other.jsonl": []byte("{}\n")}, nil)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(other, ".claude"))
+	if got, _ := Latest(home, dir); filepath.Base(got) != "other.jsonl" {
+		t.Errorf("got %q, want the transcript under CLAUDE_CONFIG_DIR", got)
 	}
 }

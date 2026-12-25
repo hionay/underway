@@ -43,10 +43,18 @@ func Tokens(home, dir string) (int, time.Time, error) {
 	return n, mtime, err
 }
 
+// configDir is where Claude Code keeps its files, projects/ among them.
+func configDir(home string) string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return d
+	}
+	return filepath.Join(home, ".claude")
+}
+
 // Latest is the newest transcript of the session that ran in dir and its mtime; "" if there is none.
 // It is a stat per file, so callers can skip reading an unchanged transcript.
 func Latest(home, dir string) (string, time.Time) {
-	files, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", Escape(dir), "*.jsonl"))
+	files, _ := filepath.Glob(filepath.Join(configDir(home), "projects", Escape(dir), "*.jsonl"))
 	var newest string
 	var mtime time.Time
 	for _, f := range files {
