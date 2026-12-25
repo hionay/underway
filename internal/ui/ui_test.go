@@ -231,7 +231,7 @@ func TestListFlow(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown}) // alpha/active.md is third: invalid plan, then active, oldest last
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Type("c")
-	wait("close needs every PR merged or closed")
+	wait("finish needs every PR merged or closed")
 	tm.Type("x") // no wait for the popup's text: the terminal diff may split it
 	tm.Type("y")
 	wait("set to dropped")
@@ -1055,7 +1055,7 @@ func TestHelpOverlay(t *testing.T) {
 	if m.help == nil {
 		t.Fatal("? did not open help")
 	}
-	for _, want := range []string{"Navigate", "Plan", "Agent", "page down", "close checklist", "hide/show preview", "retro"} {
+	for _, want := range []string{"Navigate", "Plan", "Agent", "page down", "finish + clean up", "hide/show preview", "retro"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}

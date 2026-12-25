@@ -64,7 +64,7 @@ var (
 	keyRun     = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "run in a pane"))
 	keyBg      = key.NewBinding(key.WithKeys("G"), key.WithHelp("G", "run in background"))
 	keyFocus   = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "focus pane"))
-	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close checklist"))
+	keyClose   = key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "finish + clean up"))
 	keyHand    = key.NewBinding(key.WithKeys("h"), key.WithHelp("h", "handover"))
 	keyAnswer  = key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "answer"))
 	keyBrowse  = key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "open PR"))
@@ -129,7 +129,7 @@ type autoMsg struct {
 	err error
 }
 
-// stepsMsg opens the close checklist.
+// stepsMsg opens the finish checklist.
 type stepsMsg struct {
 	p     plan.Plan
 	steps []launch.Step
@@ -147,7 +147,7 @@ type handMsg struct {
 	done  doneMsg
 }
 
-// closing is the close checklist: steps[:next] ran, err is steps[next]'s failure.
+// closing is the finish checklist: steps[:next] ran, err is steps[next]'s failure.
 type closing struct {
 	p     plan.Plan
 	steps []launch.Step
@@ -288,7 +288,7 @@ type Model struct {
 	tailG  int    // bumped when the detail view closes so a running tail loop stops
 	tailOn bool   // a tail loop is running for the open detail view
 
-	closing *closing          // non-nil while the close checklist is open
+	closing *closing          // non-nil while the finish checklist is open
 	handing map[string]bool   // pane labels with a handover waiting for its Log line
 	tags    map[string]string // plan Rel -> last need tag, see notify
 	waiting map[string]bool   // plan Rel -> ready and blocked at the last notify
@@ -482,10 +482,10 @@ func (m *Model) debrief(ids map[string]string) {
 }
 
 // alertTags are the needs worth a notification; "run" is your own doing and "fix front matter" is visible at once.
-var alertTags = map[string]bool{"agent asks": true, "ci failed": true, "changes requested": true, "hand over": true, "no log line": true, "close": true}
+var alertTags = map[string]bool{"agent asks": true, "ci failed": true, "changes requested": true, "hand over": true, "no log line": true, "finish": true}
 
 // prTags are the alert tags read from PR states.
-var prTags = map[string]bool{"ci failed": true, "changes requested": true, "close": true}
+var prTags = map[string]bool{"ci failed": true, "changes requested": true, "finish": true}
 
 // notify sends one OSC 9 per plan whose tag changed into an alert tag. A plan's first tag is
 // a silent baseline. So is a PR tag right after a PR was unfetched or unknown, or the first
@@ -755,7 +755,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if len(msg.steps) == 0 {
-			m.footer = msg.p.Slug + ": nothing left to close"
+			m.footer = msg.p.Slug + ": nothing left to clean up"
 			return m, nil
 		}
 		m.closing = &closing{p: msg.p, steps: msg.steps}
@@ -781,7 +781,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if c.next == len(c.steps) {
 			m.closing = nil
-			m.footer = "closed " + c.p.Slug
+			m.footer = "finished " + c.p.Slug
 			m.gen++
 			return m, m.load()
 		}
@@ -1276,7 +1276,12 @@ func (m *Model) answerForm(p plan.Plan) tea.Cmd {
 // hints are the status hints for p with this model's panes, actions and agents.
 func (m Model) hints(p plan.Plan) []key.Binding {
 	_, _, pane := launch.PaneOf(m.panes, p)
-	return hints(p, pane, m.cfg.Actions, len(m.cfg.AgentNames()))
+	return hints(p, pane, len(m.leftovers(p)) > 0, m.cfg.Actions, len(m.cfg.AgentNames()))
+}
+
+// leftovers is what p still has to clean up; empty for a project with no saved checkout and no pane.
+func (m Model) leftovers(p plan.Plan) []string {
+	return launch.Leftovers(p, m.cfg.Projects[p.Project], m.panes)
 }
 
 // switchAgent moves to the next configured agent; the header shows it.

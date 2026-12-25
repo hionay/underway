@@ -32,7 +32,7 @@ func Need(p plan.Plan, in Inputs) string {
 	}
 	switch {
 	case p.Status == "active" && Landed(p, in.States):
-		return "close"
+		return "finish"
 	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Checks == "fail" }):
 		return "ci failed"
 	case slices.ContainsFunc(prs, func(x ghpr.PR) bool { return x.State == "OPEN" && x.Review == "CHANGES_REQUESTED" }):
@@ -81,8 +81,8 @@ func Question(p plan.Plan) (string, bool) {
 }
 
 // Landed reports that p's work is in: every PR is MERGED or CLOSED and at least one is MERGED.
-// A closed PR is one given up on or replaced, so it doesn't hold the close back;
-// a plan whose PRs are all closed landed nothing and is dropped, not closed.
+// A closed PR is one given up on or replaced, so it doesn't hold the finish back;
+// a plan whose PRs are all closed landed nothing and is dropped, not finished.
 func Landed(p plan.Plan, states map[string]ghpr.PR) bool {
 	merged := false
 	for _, pr := range p.PRs {

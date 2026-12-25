@@ -31,7 +31,7 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 				return nil, err
 			}
 		} else if !merged {
-			return nil, fmt.Errorf("%s: close needs every PR merged or closed, and one merged (drop a plan with nothing merged)", p.Slug)
+			return nil, fmt.Errorf("%s: finish needs every PR merged or closed, and one merged (drop a plan with nothing merged)", p.Slug)
 		}
 		steps = append(steps, Step{"set status: done in " + p.Rel, func(context.Context) error { return plan.SetStatus(p.Path, "done") }})
 	}
@@ -75,6 +75,19 @@ func CloseSteps(ctx context.Context, r run.Runner, p plan.Plan, checkout string,
 	return steps, nil
 }
 
+// Leftovers names what setting p's status alone leaves behind. It runs on every draw, so it
+// doesn't ask git: a branch left without its worktree isn't listed.
+func Leftovers(p plan.Plan, checkout string, ids map[string]string) []string {
+	var left []string
+	if checkout != "" && exists(Worktree(checkout, p.Slug)) {
+		left = append(left, "worktree")
+	}
+	if _, _, ok := PaneOf(ids, p); ok {
+		left = append(left, "pane")
+	}
+	return left
+}
+
 // onOrigin checks that the worktree branch of slug is on origin's default branch (a plan pushed without a PR).
 func onOrigin(ctx context.Context, r run.Runner, checkout, slug string) error {
 	branch := Branch(slug)
@@ -83,7 +96,7 @@ func onOrigin(ctx context.Context, r run.Runner, checkout, slug string) error {
 		return err == nil
 	}
 	if !ok("rev-parse", "--verify", "--quiet", "refs/heads/"+branch) {
-		return fmt.Errorf("%s: no PRs and no %s branch to check; set status: done by hand to close it", slug, branch)
+		return fmt.Errorf("%s: no PRs and no %s branch to check; press d to only set it done", slug, branch)
 	}
 	fctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

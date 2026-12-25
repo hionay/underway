@@ -18,13 +18,14 @@ Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh
 - The detail view shows the last 10 Log entries, newest first and grouped by day. An entry's first sentence (up to 80 characters) is its headline; the rest is dimmed. Entries written without a time show only their day.
 - `i` answers an `ASK:`. The answer is added to the Log as `ANSWER:`, then sent to the plan's pane if it has one.
 - `h`: the agent writes a `HANDOVER:` Log line and stops; underway then starts a fresh pane that continues from it. Other Log lines leave the pane open.
+- `c` finishes a plan: it sets it done, then removes its worktree and branch and closes its pane. `d` and `x` only set the status, and their popup says so when a worktree or pane would stay. `c` also cleans up a plan that is already done or dropped: `A` shows those.
 - The `c` checklist shows each command and runs it on `enter`; `esc` leaves. It stops at the first failure and never forces.
 - On the 1st of the month the header says `m retro due`.
 - `/plan-implement` tells the agent to write the `ASK:` line when it's stuck, to add its PRs to `prs`, and to end each session with a Log line.
 
 ## Tags and PR marks
 
-Plans that need you come first, then the most recently touched. Drafts never get a tag. `agent asks` applies to ready and active plans; `hand over` to active ones. A plan that turns `agent asks`, `ci failed`, `changes requested`, `hand over`, `no log line` or `close` sends a terminal notification.
+Plans that need you come first, then the most recently touched. Drafts never get a tag. `agent asks` applies to ready and active plans; `hand over` to active ones. A plan that turns `agent asks`, `ci failed`, `changes requested`, `hand over`, `no log line` or `finish` sends a terminal notification.
 
 A `blocked_by` plan counts as finished only when it is `done`: a dropped or missing one still blocks. A ready plan that waits on one shows `blocked by <slug>` on its row, and sends a notification when it gets the `run` tag.
 
@@ -45,7 +46,7 @@ Every few seconds underway reads the newest Claude transcript (`projects/<worktr
 | `r` `d` `x` `u` | set ready, done, dropped, draft |
 | `g` `G` | run in a pane, in the background |
 | `a` `s` `v` `h` | focus pane, steward, review, hand over |
-| `c` | close checklist |
+| `c` | finish: set done and clean up, step by step |
 | `b` | open the PR in the browser, asking which when there are several |
 | `i` | answer the agent's `ASK:` |
 | `m` | monthly retro |
@@ -120,7 +121,7 @@ underway version                 # print the version (also -v and --version); th
 
 `<plan>` in `log` and `status` is a path to a `.md` file, `project/slug`, or a bare slug, with or without `.md` (done and dropped plans included; an ambiguous slug lists the matches). A path must be inside the plans folder or be the file a plan there links to, and a path to a missing file says `no plan file`. `status` only sets `draft` or `active`: `ready`, `done` and `dropped` fail with `<status> is set by you in the TUI (r, d, x)`, so an agent with a shell can't move a plan there. A done or dropped plan can't be changed either.
 
-`doctor` checks that each `[projects]` path is the top of a git checkout (one `project <name>` line each) and that the plans folder exists. A plans folder that isn't a git repo is only noted: `close` skips the plan commit there.
+`doctor` checks that each `[projects]` path is the top of a git checkout (one `project <name>` line each) and that the plans folder exists. A plans folder that isn't a git repo is only noted: `c` skips the plan commit there.
 
 The TUI also checks for missing skills at startup and shows `skills missing: underway install-skills` in the header when one is not installed. A skill you changed is left alone; `doctor` reports it.
 
@@ -128,7 +129,7 @@ The TUI also checks for missing skills at startup and shows `skills missing: und
 
 ## Good to know
 
-- `git branch -d` refuses a squash-merged branch. In the close checklist, `s` skips that step.
-- A plan with no PRs closes when its `worktree-<slug>` branch is on `origin/HEAD`. Close then deletes the branch with `-D`, after checking that again.
+- `git branch -d` refuses a squash-merged branch. In the finish checklist, `s` skips that step.
+- A plan with no PRs can finish when its `worktree-<slug>` branch is on `origin/HEAD`. Finishing then deletes the branch with `-D`, after checking that again.
 - Removing a worktree deletes its ignored files too, such as `.env`.
-- If `~/plans` is a git repo, closing commits that plan file. Commit other edits yourself.
+- If `~/plans` is a git repo, finishing commits that plan file. Commit other edits yourself.

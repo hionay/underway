@@ -11,8 +11,9 @@ import (
 )
 
 // hints are the keys that fit p's status, for the short help and the detail view.
+// left reports that a done or dropped plan still has something to clean up.
 // Action keys (w s v) are looked up in acts and skipped when not configured.
-func hints(p plan.Plan, hasPane bool, acts []config.Action, agents int) []key.Binding {
+func hints(p plan.Plan, hasPane, left bool, acts []config.Action, agents int) []key.Binding {
 	var ks []key.Binding
 	add := func(k, desc string) { ks = append(ks, key.NewBinding(key.WithKeys(k), key.WithHelp(k, desc))) }
 	act := func(k string) {
@@ -44,10 +45,13 @@ func hints(p plan.Plan, hasPane bool, acts []config.Action, agents int) []key.Bi
 	case p.Status == "active":
 		add("g", "continue")
 		act("v")
-		add("c", "close")
+		add("c", "finish")
 	case p.Status == plan.Invalid:
 		add("e", "edit")
 	case p.Hidden():
+		if left {
+			add("c", "finish")
+		}
 		add("u", "draft")
 		add("e", "edit")
 	}

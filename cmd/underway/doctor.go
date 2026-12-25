@@ -100,7 +100,7 @@ func doctor(ctx context.Context, w io.Writer, r run.Runner, src fs.FS, skillsDes
 			}
 			report("plans folder", err, "mkdir -p "+root)
 		} else if has("git", "-C", root, "rev-parse", "--is-inside-work-tree") != nil {
-			fmt.Fprintln(w, "ok    plans folder: not a git repo, close won't commit plan files")
+			fmt.Fprintln(w, "ok    plans folder: not a git repo, finish won't commit plan files")
 		} else {
 			report("plans folder", nil, "")
 		}

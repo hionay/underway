@@ -463,3 +463,22 @@ func TestHandover(t *testing.T) {
 		t.Errorf("no worktree: got %v, calls %q", err, r.Calls())
 	}
 }
+
+// TestLeftovers: a worktree and a pane are what a plan leaves behind when only its status changes.
+func TestLeftovers(t *testing.T) {
+	co, p := scratch(t)
+	pane := map[string]string{"proj/s": "block:9"}
+	if got := Leftovers(p, co, pane); !slices.Equal(got, []string{"worktree", "pane"}) {
+		t.Errorf("both: %q", got)
+	}
+	if got := Leftovers(p, co, nil); !slices.Equal(got, []string{"worktree"}) {
+		t.Errorf("no pane: %q", got)
+	}
+	if got := Leftovers(p, "", nil); got != nil { // a project without a saved checkout
+		t.Errorf("no checkout: %q", got)
+	}
+	git(t, co, "worktree", "remove", filepath.Join(".claude", "worktrees", "s"))
+	if got := Leftovers(p, co, nil); got != nil {
+		t.Errorf("cleaned up: %q", got)
+	}
+}

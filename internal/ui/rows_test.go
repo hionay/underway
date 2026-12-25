@@ -72,7 +72,7 @@ func TestRowFits(t *testing.T) {
 			t.Errorf("width %d != 72: %q", w, ansi.Strip(s))
 		}
 	}
-	if head := ansi.Strip(lines[1]); !strings.HasSuffix(head, "close │") || !strings.Contains(head, "…") {
+	if head := ansi.Strip(lines[1]); !strings.HasSuffix(head, "finish │") || !strings.Contains(head, "…") {
 		t.Errorf("title line %q", head)
 	}
 	meta := ansi.Strip(lines[2])
