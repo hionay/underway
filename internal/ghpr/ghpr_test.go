@@ -76,12 +76,14 @@ func TestFetchRepo(t *testing.T) {
 	ctx := context.Background()
 	Fetch(ctx, f, "o/r", "o/a#4")
 	Fetch(ctx, f, "", "o/b#5") // repo comes from the ref
+	Fetch(ctx, f, "o/r", "#6") // no repo in the ref: the plan's
 	if got := Fetch(ctx, f, "", "4"); got.State != Unknown {
 		t.Errorf("no repo: got %+v", got)
 	}
 	want := []string{
 		"gh pr view 4 -R o/a --json state,statusCheckRollup,reviewDecision",
 		"gh pr view 5 -R o/b --json state,statusCheckRollup,reviewDecision",
+		"gh pr view 6 -R o/r --json state,statusCheckRollup,reviewDecision",
 	}
 	if got := f.Calls(); !slices.Equal(got, want) {
 		t.Errorf("calls %q", got)

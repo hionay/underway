@@ -2,6 +2,7 @@
 package ghpr
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,10 +29,10 @@ type PR struct {
 	Err    string // why State is Unknown: gh's first error line, or underway's own words
 }
 
-// split is pr's repository and number: "owner/repo#n" overrides repo.
+// split is pr's repository and number: "owner/repo#n" overrides repo, "#n" does not.
 func split(repo, pr string) (string, string) {
 	if i := strings.LastIndex(pr, "#"); i >= 0 {
-		return pr[:i], pr[i+1:]
+		return cmp.Or(pr[:i], repo), pr[i+1:]
 	}
 	return repo, pr
 }
