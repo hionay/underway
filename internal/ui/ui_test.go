@@ -1396,3 +1396,64 @@ func TestBrowseFromList(t *testing.T) {
 		t.Error("b still pages up")
 	}
 }
+
+// An unfetched or unknown PR hides only what depends on it: the agent's own needs still alert.
+func TestNotifyWithUnknownPR(t *testing.T) {
+	for _, state := range []string{ghpr.Unknown, pending} {
+		_, cfg := setup(t)
+		m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+		m.plans = []plan.Plan{{Rel: "alpha/a.md", Project: "alpha", Slug: "a", Status: "active", Repo: "o/r", PRs: []string{"1"}}}
+		m.status = map[string]string{"alpha/a": "active"}
+		key := ghpr.Key("o/r", "1")
+		m.states[key] = ghpr.PR{State: state}
+		check := func(want string) {
+			t.Helper()
+			got := ""
+			for _, msg := range drain(m.notify()) {
+				got += fmt.Sprint(msg)
+			}
+			if (want == "") != (got == "") || !strings.Contains(got, want) {
+				t.Errorf("PR %s: alert %q, want %q", state, got, want)
+			}
+		}
+		check("") // the baseline
+		m.plans[0].Body = "## Log\n- 2026-12-10 ASK: which one?\n"
+		check("agent asks")
+		check("")
+		m.plans[0].Body = "## Log\n- 2026-12-10 ANSWER: that one\n"
+		check("")
+		m.tokens["alpha/a"] = cfg.HandoverTokens
+		check("hand over")
+		delete(m.tokens, "alpha/a")
+		check("")
+		m.ended["alpha/a"] = m.plans[0].LastLog()
+		check("no log line")
+		m.states[key] = ghpr.PR{State: "OPEN", Checks: "fail"}
+		check("") // the first good answer is a baseline for the PR's part
+		m.states[key] = ghpr.PR{State: "OPEN", Checks: "pass"}
+		delete(m.ended, "alpha/a")
+		check("")
+		m.states[key] = ghpr.PR{State: "OPEN", Checks: "fail"}
+		check("ci failed")
+	}
+}
+
+// The sizes read at startup must not make a still unfetched PR's first state look like a change.
+func TestContextBaselineBeforePRs(t *testing.T) {
+	_, cfg := setup(t)
+	m := New(cfg, &run.Fake{Fn: func(string, []string) ([]byte, error) { return nil, nil }})
+	m.plans = []plan.Plan{{Rel: "alpha/a.md", Project: "alpha", Slug: "a", Status: "active", Repo: "o/r", PRs: []string{"1"}}}
+	m.status = map[string]string{"alpha/a": "active"}
+	key := ghpr.Key("o/r", "1")
+	m.states[key] = ghpr.PR{State: pending}
+	m.notify()
+	tm, cmd := m.Update(ctxMsg{tokens: map[string]int{"alpha/a": cfg.HandoverTokens}})
+	m = tm.(Model)
+	if got := fmt.Sprint(drain(cmd)); strings.Contains(got, "underway:") {
+		t.Errorf("alert for a size read at startup: %s", got)
+	}
+	m.states[key] = ghpr.PR{State: "OPEN", Checks: "fail"}
+	if got := drain(m.notify()); len(got) != 0 {
+		t.Errorf("alert on the first fetch: %v", got)
+	}
+}
