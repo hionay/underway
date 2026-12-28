@@ -48,3 +48,32 @@ func TestRexFocusOtherTab(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// TestRexSplit: "rex split" has no best fit of its own, so underway picks the side from its pane's pixels.
+func TestRexSplit(t *testing.T) {
+	env(t, "block:me", "")
+	for _, tc := range []struct {
+		name, size string
+		err        error
+		side       string
+	}{
+		{"wide", `{"columns":160,"rows":60,"cell_width_px":19,"cell_height_px":46}`, nil, "right"},
+		{"tall, though it has more columns than rows", `{"columns":80,"rows":60,"cell_width_px":19,"cell_height_px":46}`, nil, "below"},
+		{"no cell size", `{"columns":80,"rows":60}`, nil, "right"},
+		{"no size", "", errors.New("rex: unknown method"), "right"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &run.Fake{Fn: func(_ string, args []string) ([]byte, error) {
+				if args[0] == "block" {
+					return []byte(tc.size), tc.err
+				}
+				return nil, nil
+			}}
+			if err := Split(context.Background(), r, "/w", "proj/s", []string{"claude", "x"}); err != nil {
+				t.Fatal(err)
+			}
+			want(t, r, "rex block call size",
+				"rex split --split="+tc.side+" --cwd /w --label proj/s --json -- sh -c "+holdOnFail+" sh claude x")
+		})
+	}
+}

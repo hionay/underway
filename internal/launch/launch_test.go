@@ -55,12 +55,12 @@ func TestArgv(t *testing.T) {
 		t    Target
 		want string
 	}{
-		{Run(p, co, claude, false, nil), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s"},
-		{Run(p, co, claude, false, []string{"--model", "sonnet"}), "rex split --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s --model sonnet"},
+		{Run(p, co, claude, false, nil), "rex split --split=right --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s"},
+		{Run(p, co, claude, false, []string{"--model", "sonnet"}), "rex split --split=right --cwd " + co + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + path + " -w s --model sonnet"},
 		{Run(p, co, claude, true, nil), "(" + co + ") claude --bg -w s /plan-implement " + path},
-		{act(config.Defaults[0], claude), "rex split --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --session-id ID --effort medium /plan-write " + path},
-		{act(review, agy), "rex split --cwd " + co + " --label proj/s:review@agy --json -- sh -c " + hold + " sh env X=1 agy -i --effort high a " + path},
-		{act(review, claude), "rex split --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --session-id ID --effort high --model opus c " + path},
+		{act(config.Defaults[0], claude), "rex split --split=right --cwd " + co + " --label proj/s:write --json -- sh -c " + hold + " sh claude --session-id ID --effort medium /plan-write " + path},
+		{act(review, agy), "rex split --split=right --cwd " + co + " --label proj/s:review@agy --json -- sh -c " + hold + " sh env X=1 agy -i --effort high a " + path},
+		{act(review, claude), "rex split --split=right --cwd " + co + " --label proj/s:review --json -- sh -c " + hold + " sh claude --session-id ID --effort high --model opus c " + path},
 	} {
 		out, err := Start(ctx, r, tc.t)
 		if err != nil {
