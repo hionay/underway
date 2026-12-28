@@ -6,6 +6,8 @@ What the [README](../README.md) leaves out: setup details, every key, the config
 
 `underway install-skills` copies the skills underway's actions call (`plan-implement`, `plan-write`, `plan-retro`) into `~/.claude/skills`, and keeps any you've changed unless you pass `-f`, which also writes through symlinks. A kept `plan-write` or `plan-retro` of your own must take a plan path or the plans folder as its argument.
 
+In Rex a new pane splits underway's pane along its longer side: to the right when it is wide, below when it is tall. In tmux it always opens to the right.
+
 Outside Rex and tmux, Claude takes over the terminal until it exits. Without `gh`, PRs show `?`. The first time you launch something for a project, underway asks for the project's checkout and remembers it.
 
 ## The workflow in detail

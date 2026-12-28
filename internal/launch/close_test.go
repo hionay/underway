@@ -408,7 +408,8 @@ func TestHandover(t *testing.T) {
 		"rex block ls --json",
 		"rex block send -b block:9 --submit -- Handover: run `underway log \"" + p.Path + "\" \"HANDOVER: <what is done>. <what is left>\"`, then stop. A fresh session continues from that line.",
 		"rex block close block:9",
-		"rex split --cwd " + wt + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + p.Path,
+		"rex block call size",
+		"rex split --split=right --cwd " + wt + " --label proj/s --json -- sh -c " + hold + " sh claude /plan-implement " + p.Path,
 	}
 	if got := r.Calls(); !slices.Equal(got, want) {
 		t.Errorf("calls\n%q\nwant\n%q", got, want)
@@ -444,7 +445,7 @@ func TestHandover(t *testing.T) {
 	if err := Handover(context.Background(), r, p, co, map[string]config.Agent{"claude": claude, "agy": agy}, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Calls()[3]; !strings.HasPrefix(got, "rex split --cwd "+wt+" --label proj/s@agy --json -- sh -c "+hold+" sh agy -i # Plan implement") {
+	if got := r.Calls()[4]; !strings.HasPrefix(got, "rex split --split=right --cwd "+wt+" --label proj/s@agy --json -- sh -c "+hold+" sh agy -i # Plan implement") {
 		t.Errorf("agy restart: %.200s", got)
 	}
 	r = other("proj/s@gone")

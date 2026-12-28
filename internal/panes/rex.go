@@ -32,11 +32,27 @@ func (rexPanes) blocks(ctx context.Context, r run.Runner) (map[string]string, er
 	return m, nil
 }
 
-// split relies on Rex passing argv through unchanged.
+// split relies on Rex passing argv through unchanged. Both commands default to underway's own pane.
 func (rexPanes) split(ctx context.Context, r run.Runner, cwd, label string, argv []string) error {
-	args := append([]string{"split", "--cwd", cwd, "--label", label, "--json", "--", "sh", "-c", holdOnFail, "sh"}, argv...)
+	args := append([]string{"split", "--split=" + bestFit(ctx, r), "--cwd", cwd, "--label", label, "--json", "--", "sh", "-c", holdOnFail, "sh"}, argv...)
 	_, err := r.Output(ctx, "rex", args...)
 	return err
+}
+
+// bestFit is the side that halves the longer edge of underway's pane, like the app's Split Pane
+// Best Fit, which can't take a command. Rex's own default, right, when the size is unknown.
+func bestFit(ctx context.Context, r run.Runner) string {
+	var v struct {
+		Cols  int `json:"columns"`
+		Rows  int `json:"rows"`
+		CellW int `json:"cell_width_px"`
+		CellH int `json:"cell_height_px"`
+	}
+	out, err := r.Output(ctx, "rex", "block", "call", "size")
+	if err == nil && json.Unmarshal(out, &v) == nil && v.Rows*v.CellH > v.Cols*v.CellW {
+		return "below"
+	}
+	return "right"
 }
 
 // focus focuses the block on the server, which is enough within underway's own tab. For another

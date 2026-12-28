@@ -152,6 +152,7 @@ func Handover(ctx context.Context, r run.Runner, p plan.Plan, checkout string, a
 	if err := panes.Close(ctx, r, id); err != nil {
 		return err
 	}
+	time.Sleep(min(poll, 500*time.Millisecond)) // Rex resizes underway's pane after the close, and the split goes by its size
 	_, err = Start(ctx, r, Run(p, checkout, ag, false, nil))
 	return err
 }
