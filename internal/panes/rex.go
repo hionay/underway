@@ -99,7 +99,10 @@ func (rexPanes) focus(ctx context.Context, r run.Runner, id string) error {
 }
 
 func (rexPanes) send(ctx context.Context, r run.Runner, id, text string) error {
-	_, err := r.Output(ctx, "rex", "block", "send", "-b", id, "--submit", "--", text)
+	if _, err := r.Output(ctx, "rex", "block", "send", "-b", id, "--", text); err != nil {
+		return err
+	}
+	_, err := r.Output(ctx, "rex", "block", "send-key", "-b", id, "enter")
 	return err
 }
 
