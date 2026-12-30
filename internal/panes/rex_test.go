@@ -77,3 +77,12 @@ func TestRexSplit(t *testing.T) {
 		})
 	}
 }
+
+func TestRexSend(t *testing.T) {
+	env(t, "block:me", "")
+	r := fake("")
+	if err := Send(context.Background(), r, "block:9", "hi there"); err != nil {
+		t.Fatal(err)
+	}
+	want(t, r, "rex block send -b block:9 -- hi there", "rex block send-key -b block:9 enter")
+}

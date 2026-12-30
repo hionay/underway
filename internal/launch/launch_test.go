@@ -219,7 +219,7 @@ func TestSendAgent(t *testing.T) {
 	if err := Send(context.Background(), r, a, p); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := r.Calls()[1], "rex block send -b block:9 --submit -- /x s"; got != want {
+	if got, want := r.Calls()[1], "rex block send -b block:9 -- /x s"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 	a.Agents = nil
@@ -240,7 +240,7 @@ func TestSend(t *testing.T) {
 	if err := Send(context.Background(), r, a, p); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := r.Calls()[1], "rex block send -b block:9 --submit -- /steward s"; got != want {
+	if got, want := r.Calls()[1], "rex block send -b block:9 -- /steward s"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 
@@ -271,7 +271,7 @@ func TestAnswer(t *testing.T) {
 		calls        int
 		err          string
 	}{
-		{name: "pane", blocks: ls, sent: true, calls: 2},
+		{name: "pane", blocks: ls, sent: true, calls: 3},
 		{name: "no pane", blocks: `{"blocks":[]}`, calls: 1},
 		{name: "send fails", blocks: ls, sendErr: errors.New("boom"), calls: 2, err: "answer is in the Log, but not sent: boom"},
 	} {
@@ -298,8 +298,8 @@ func TestAnswer(t *testing.T) {
 			if len(calls) != tc.calls {
 				t.Fatalf("calls %q", calls)
 			}
-			if tc.calls == 2 {
-				want := "rex block send -b block:9 --submit -- Answer to your ASK, already in the plan's Log as ANSWER: x, please"
+			if tc.calls >= 2 {
+				want := "rex block send -b block:9 -- Answer to your ASK, already in the plan's Log as ANSWER: x, please"
 				if calls[1] != want {
 					t.Errorf("got %s, want %s", calls[1], want)
 				}
