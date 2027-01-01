@@ -4,12 +4,12 @@ go 1.27
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.4.1
+	charm.land/bubbletea/v2 v2.4.2
 	charm.land/glamour/v2 v2.1.0
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/BurntSushi/toml v1.6.0
-	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261206002344-4cc49e817cf1
 	gopkg.in/yaml.v3 v3.0.1
